@@ -26,8 +26,10 @@ DOVI_TOOL_VERSION="2.3.4"
 #   in Nov 2026). Only the current release branch is on the "latest" tag, and
 #   the asset is rebuilt as that branch gets point releases, so this pins the
 #   branch, not an exact patch.
-#   macOS: Homebrew's ffmpeg formula (alias ffmpeg@9). The install below
-#   refuses anything that is not this version.
+#   macOS: Homebrew's ffmpeg formula (alias ffmpeg@9). GitHub-hosted
+#   runners set HOMEBREW_NO_AUTO_UPDATE, so the install below updates
+#   Homebrew first; otherwise it pours the image's older bottle. The
+#   version check refuses anything that is not this version.
 FFMPEG_VERSION="9.1"
 FFMPEG_BUILDS_REPO="FFmpeg-Builds/FFmpeg-Builds"
 
@@ -68,7 +70,14 @@ if [[ ! -f "$FFPROBE_BIN" ]] || $FORCE; then
 
     if [[ "$PLATFORM" == "macos" ]]; then
         echo "  Installing ffmpeg $FFMPEG_VERSION via Homebrew..."
-        brew install --quiet ffmpeg
+        # Without this, a runner image whose tap still lists 9.0.x pours that
+        # bottle and the version check below fails.
+        brew update --quiet
+        if brew list ffmpeg >/dev/null 2>&1; then
+            brew upgrade --quiet ffmpeg
+        else
+            brew install --quiet ffmpeg
+        fi
         BREW_FFPROBE="$(brew --prefix ffmpeg)/bin/ffprobe"
         GOT="$("$BREW_FFPROBE" -version | awk 'NR==1 { print $3 }')"
         case "$GOT" in
