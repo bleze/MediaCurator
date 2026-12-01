@@ -1234,7 +1234,7 @@ QVariant McFileListModel::data(const QModelIndex& index, int role) const
 		if (role == CollectionBannerPostersRole) return m_collectionPosters.value(cr.id);
 		const CollectionStats st = m_collectionStats.value(cr.id);
 		QStringList parts;
-		parts << tr("%n film(s)", nullptr, st.films);
+		parts << tr("%1 films").arg(st.films);
 		if (st.minYear > 0)
 			parts << (st.minYear == st.maxYear ? QString::number(st.minYear)
 			                                   : QStringLiteral("%1\u2013%2").arg(st.minYear).arg(st.maxYear));

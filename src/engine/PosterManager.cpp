@@ -386,7 +386,7 @@ private:
 	void processFile(qint64 fileId)
 	{
 		const auto fileOpt = DatabaseManager::instance().fileById(fileId);
-		if (!fileOpt) return;
+		if (!fileOpt || fileOpt->ignored) return;
 
 		const QString filePath = fileOpt->path;
 		const QString baseStem = QFileInfo(filePath).completeBaseName();

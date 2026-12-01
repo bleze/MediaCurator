@@ -1129,7 +1129,7 @@ QList<FileRecord> DatabaseManager::filesUnderPath(const QString& rootPath) const
 	QList<FileRecord> result;
 	QSqlQuery q(connection());
 	const QString prefix = likeDirPrefix(rootPath);
-	q.prepare("SELECT id, path, mtime_ms, size_bytes, media_type FROM files WHERE path LIKE ? ESCAPE '\\'");
+	q.prepare("SELECT id, path, mtime_ms, size_bytes, media_type, ignored FROM files WHERE path LIKE ? ESCAPE '\\'");
 	q.addBindValue(prefix);
 	if (!q.exec()) return result;
 	while (q.next()) {
@@ -1139,6 +1139,7 @@ QList<FileRecord> DatabaseManager::filesUnderPath(const QString& rootPath) const
 		r.mtimeMs   = q.value("mtime_ms").toLongLong();
 		r.sizeBytes = q.value("size_bytes").toLongLong();
 		r.mediaType = MediaTypes::normalize(q.value("media_type").toString());
+		r.ignored   = q.value("ignored").toInt() != 0;
 		result.append(r);
 	}
 	return result;
@@ -1613,6 +1614,16 @@ std::optional<JobRecord> DatabaseManager::activeJobForFile(qint64 fileId) const
 
 qint64 DatabaseManager::insertJob(const JobRecord& job)
 {
+	// Ignored library files must not grow the queue. Callers treat a negative
+	// return as "no job created".
+	if (job.fileId > 0) {
+		QSqlQuery ignored(connection());
+		ignored.prepare("SELECT ignored FROM files WHERE id=?");
+		ignored.addBindValue(job.fileId);
+		if (ignored.exec() && ignored.next() && ignored.value(0).toInt() != 0)
+			return -1;
+	}
+
 	QSqlQuery q(connection());
 	q.prepare(R"(
 		INSERT INTO jobs(file_id, status, job_type, command_args_json,
@@ -2026,7 +2037,8 @@ QList<FileRecord> DatabaseManager::filesNeedingEditionCheck() const
 {
 	QList<FileRecord> result;
 	QSqlQuery q(connection());
-	q.exec("SELECT id, filename, container_title FROM files WHERE edition_checked = 0");
+	q.exec("SELECT id, filename, container_title FROM files "
+	       "WHERE edition_checked = 0 AND COALESCE(ignored, 0) = 0");
 	while (q.next()) {
 		FileRecord r;
 		r.id             = q.value(0).toLongLong();
@@ -2041,7 +2053,7 @@ QList<FileRecord> DatabaseManager::filesNeedingDvCheck() const
 {
 	QList<FileRecord> result;
 	QSqlQuery q(connection());
-	q.exec("SELECT id, path FROM files WHERE dv_checked = 0");
+	q.exec("SELECT id, path FROM files WHERE dv_checked = 0 AND COALESCE(ignored, 0) = 0");
 	while (q.next()) {
 		FileRecord r;
 		r.id   = q.value(0).toLongLong();
@@ -2186,6 +2198,8 @@ QList<JobRecord> DatabaseManager::queuedJobs(JobSortMode sortMode) const
 		"       j.description_text, j.flag_changes_json, j.sidecar_deletions_json"
 		" FROM jobs j LEFT JOIN files f ON j.file_id = f.id"
 		" WHERE j.status = 'queued'"
+		"   AND COALESCE(j.ignored, 0) = 0"
+		"   AND COALESCE(f.ignored, 0) = 0"
 		" ORDER BY %1").arg(orderBy);
 	q.exec(sql);
 	while (q.next()) {
@@ -2337,6 +2351,12 @@ QList<JobDisplayRecord> DatabaseManager::allJobsForPanel(JobSortMode sortMode) c
 		"       COALESCE(pc.trailer_key, '') AS trailer_key"
 		" FROM jobs j LEFT JOIN files f ON j.file_id = f.id"
 		" LEFT JOIN poster_cache pc ON j.file_id = pc.file_id"
+		// Keep explicitly ignored jobs (the panel's Ignored tab) and a job that
+		// is already running. Everything else for an ignored library file stays
+		// out of the queue until the file is unignored.
+		" WHERE COALESCE(j.ignored, 0) = 1"
+		"    OR j.status = 'running'"
+		"    OR COALESCE(f.ignored, 0) = 0"
 		" ORDER BY %1").arg(orderBy);
 	q.exec(sql);
 	if (!q.isActive())
@@ -2387,15 +2407,22 @@ QList<JobDisplayRecord> DatabaseManager::allJobsForPanelPaged(int limit, const Q
 	// ignoredOnly selects jobs.ignored=1 jobs regardless of statusFilter — the
 	// job panel's "Ignored" tab (mirrors files.ignored/McFileListModel). Every
 	// other tab excludes ignored jobs so they stay out of the LIMIT-ed page.
+	// Jobs whose library file is ignored are hidden the same way, except a job
+	// that is already running — that one is left on screen until it finishes.
 	const bool runningTab = !ignoredOnly && statusFilter == QLatin1String("running");
+	const QString hideIgnoredFiles = QStringLiteral(
+		" AND (j.status = 'running' OR COALESCE(f.ignored, 0) = 0)");
 	if (ignoredOnly)
 		sql += QStringLiteral(" WHERE j.ignored = 1");
 	else if (runningTab)
-		sql += QStringLiteral(" WHERE j.status IN ('running', 'queued') AND COALESCE(j.ignored, 0) = 0");
+		sql += QStringLiteral(" WHERE j.status IN ('running', 'queued') AND COALESCE(j.ignored, 0) = 0")
+		     + hideIgnoredFiles;
 	else if (!statusFilter.isEmpty())
-		sql += QStringLiteral(" WHERE j.status = ? AND COALESCE(j.ignored, 0) = 0");
+		sql += QStringLiteral(" WHERE j.status = ? AND COALESCE(j.ignored, 0) = 0")
+		     + hideIgnoredFiles;
 	else
-		sql += QStringLiteral(" WHERE COALESCE(j.ignored, 0) = 0");
+		sql += QStringLiteral(" WHERE COALESCE(j.ignored, 0) = 0")
+		     + hideIgnoredFiles;
 	sql += QStringLiteral(" ORDER BY %1 LIMIT ?").arg(orderBy);
 	q.prepare(sql);
 	if (!ignoredOnly && !statusFilter.isEmpty() && !runningTab) q.addBindValue(statusFilter);
@@ -2469,6 +2496,8 @@ QList<JobDisplayRecord> DatabaseManager::liveJobsForPanel() const
 		" FROM jobs j LEFT JOIN files f ON j.file_id = f.id"
 		" LEFT JOIN poster_cache pc ON j.file_id = pc.file_id"
 		" WHERE j.status IN ('running', 'queued')"
+		"   AND COALESCE(j.ignored, 0) = 0"
+		"   AND (j.status = 'running' OR COALESCE(f.ignored, 0) = 0)"
 		" ORDER BY COALESCE(f.size_bytes, 0) ASC, j.created_at ASC"));
 	parseJobDisplayRecord(q, result);
 	return result;
@@ -2477,14 +2506,20 @@ QList<JobDisplayRecord> DatabaseManager::liveJobsForPanel() const
 int DatabaseManager::totalJobCount() const
 {
 	QSqlQuery q(connection());
-	q.exec("SELECT COUNT(*) FROM jobs WHERE status NOT IN ('done','cancelled')");
+	q.exec("SELECT COUNT(*) FROM jobs j LEFT JOIN files f ON f.id = j.file_id"
+	       " WHERE j.status NOT IN ('done','cancelled')"
+	       "   AND COALESCE(j.ignored, 0) = 0"
+	       "   AND (j.status = 'running' OR COALESCE(f.ignored, 0) = 0)");
 	return q.next() ? q.value(0).toInt() : 0;
 }
 
 int DatabaseManager::queuedJobCount() const
 {
 	QSqlQuery q(connection());
-	q.exec("SELECT COUNT(*) FROM jobs WHERE status='queued'");
+	q.exec("SELECT COUNT(*) FROM jobs j LEFT JOIN files f ON f.id = j.file_id"
+	       " WHERE j.status='queued'"
+	       "   AND COALESCE(j.ignored, 0) = 0"
+	       "   AND COALESCE(f.ignored, 0) = 0");
 	return q.next() ? q.value(0).toInt() : 0;
 }
 
@@ -2492,7 +2527,11 @@ QHash<QString, int> DatabaseManager::jobStatusCounts() const
 {
 	QHash<QString, int> result;
 	QSqlQuery q(connection());
-	q.exec("SELECT status, COUNT(*) FROM jobs GROUP BY status");
+	q.exec("SELECT j.status, COUNT(*) FROM jobs j"
+	       " LEFT JOIN files f ON f.id = j.file_id"
+	       " WHERE COALESCE(j.ignored, 0) = 0"
+	       "   AND (j.status = 'running' OR COALESCE(f.ignored, 0) = 0)"
+	       " GROUP BY j.status");
 	while (q.next())
 		result.insert(q.value(0).toString(), q.value(1).toInt());
 	return result;
@@ -2527,12 +2566,15 @@ QHash<qint64, QString> DatabaseManager::activeJobStatusByFile() const
 // subset the panel currently has filtered/paged into memory — callers that
 // need to act on "every job with this status" (e.g. Queue All) must go through
 // here instead, or a status filter/lazy-load gap silently limits the action to
-// a fraction of what the button claims to do.
+// a fraction of what the button claims to do. Jobs hidden because the job or
+// its library file is ignored are excluded, matching the queue the user sees.
 QList<qint64> DatabaseManager::jobIdsByStatus(const QString& status) const
 {
 	QList<qint64> ids;
 	QSqlQuery q(connection());
-	q.prepare("SELECT id FROM jobs WHERE status=?");
+	q.prepare("SELECT j.id FROM jobs j LEFT JOIN files f ON f.id = j.file_id"
+	          " WHERE j.status=? AND COALESCE(j.ignored, 0) = 0"
+	          "   AND COALESCE(f.ignored, 0) = 0");
 	q.addBindValue(status);
 	if (q.exec())
 		while (q.next())
@@ -2655,7 +2697,8 @@ QList<qint64> DatabaseManager::fileIdsNeedingPosters(bool includeLogos) const
 	q.prepare(R"(
 		SELECT f.id FROM files f
 		LEFT JOIN poster_cache pc ON pc.file_id = f.id
-		WHERE pc.file_id IS NULL
+		WHERE COALESCE(f.ignored, 0) = 0 AND (
+		      pc.file_id IS NULL
 		   OR pc.status = 'pending'
 		   OR (pc.status = 'done' AND pc.imdb_id != '' AND (
 		           pc.vote_average = 0
@@ -2676,6 +2719,7 @@ QList<qint64> DatabaseManager::fileIdsNeedingPosters(bool includeLogos) const
 		        OR (pc.imdb_id != '' AND pc.vote_average = 0)
 		        OR (pc.imdb_id != '' AND (f.media_type IS NULL OR f.media_type = '' OR f.media_type = 'unknown'))
 		   ))
+		)
 		ORDER BY f.filename COLLATE NOCASE
 	)");
 	q.bindValue(QStringLiteral(":logos"), includeLogos ? 1 : 0);

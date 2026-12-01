@@ -26,6 +26,7 @@ void SimulateWorker::run()
 
 		FileRecord file = m_files.at(i);
 		emit progress(i + 1, total, file.filename);
+		if (file.ignored) continue;
 
 		const auto streams = db.streamsForFile(file.id);
 

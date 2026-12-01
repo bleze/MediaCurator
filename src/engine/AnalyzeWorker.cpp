@@ -45,6 +45,7 @@ bool AnalyzeWorker::analyzeFile(const FileRecord& fileIn)
 	auto& db = DatabaseManager::instance();
 
 	FileRecord file = fileIn;
+	if (file.ignored) return false;
 	const auto streams = db.streamsForFile(file.id);
 
 	if (file.originalLanguage.isEmpty()) {
@@ -156,7 +157,7 @@ bool AnalyzeWorker::analyzeFile(const FileRecord& fileIn)
 	// right before the job actually runs (JobQueue::startJob) — a proposed job can
 	// sit in the queue long enough for the on-disk sidecar layout to change, so a
 	// snapshot frozen at proposal time would go stale.
-	(void)db.insertJob(job);
+	if (db.insertJob(job) <= 0) return false;
 
 	emit jobProposed(file.id);
 	return true;

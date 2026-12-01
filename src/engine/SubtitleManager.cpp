@@ -249,7 +249,7 @@ private:
 		} attemptedGuard{this, fileId};
 
 		const auto fileOpt = DatabaseManager::instance().fileById(fileId);
-		if (!fileOpt) return;
+		if (!fileOpt || fileOpt->ignored) return;
 		const FileRecord& file = *fileOpt;
 
 		QString imdbId;

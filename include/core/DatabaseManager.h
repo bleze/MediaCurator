@@ -78,7 +78,10 @@ struct FileRecord {
 	QString     displayTitle;     // TMDB/user-assigned override; preferred over all others
 	int         displayYear  = 0; // release year from TMDB (0 = unknown)
 	QString     mediaType = QStringLiteral("unknown"); // MediaTypes::* value
-	bool        ignored = false;  // user-hidden; excluded from library view by default
+	bool        ignored = false;  // user-hidden. Excluded from the library view, and skipped
+	                              // by scan, analysis, and background queues. Existing jobs stay
+	                              // in the DB but leave the queue until the file is unignored
+	                              // (a job already running is left to finish).
 	qint64      subtitleAttemptedMs = 0; // last time an OpenSubtitles lookup was attempted (0 = never)
 	QString     edition; // e.g. "Theatrical", "Director's Cut", "3D"; blank = undetected. Heuristically
 	                      // filled once at first scan or user override; never re-touched by rescans.
@@ -428,6 +431,8 @@ public:
 	// checklist filter — its choices must always match what's actually in the
 	// library today, not a fixed compiled-in list.
 	QStringList distinctEditions() const;
+	// Library "Ignore file". Does not delete jobs — the queue queries hide them
+	// while the file stays ignored. See FileRecord::ignored.
 	bool setFileIgnored(qint64 fileId, bool ignored);
 	bool setJobIgnored(qint64 jobId, bool ignored);
 	void deleteJobsForFile(qint64 fileId);

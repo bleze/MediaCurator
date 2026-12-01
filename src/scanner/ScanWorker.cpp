@@ -454,6 +454,14 @@ void ScanWorker::run()
 
 		auto existing = db.fileByPath(path);
 		if (existing.has_value()) {
+			// Ignored files stay in the library DB (foundPaths already recorded this
+			// path, so a full scan won't prune the row) but are not probed, not
+			// refreshed, and not handed to the poster/subtitle/scene-NFO queues.
+			// A later unignore picks up mtime/size changes on the next scan.
+			if (existing->ignored) {
+				++skipped;
+				return;
+			}
 			const qint64 curMtime = fi.lastModified().toMSecsSinceEpoch();
 			const qint64 curSize  = fi.size();
 			if (existing->mtimeMs == curMtime && existing->sizeBytes == curSize) {
@@ -635,6 +643,7 @@ void ScanWorker::run()
 			posterIds.reserve(knownFiles.size());
 			subtitleIds.reserve(knownFiles.size());
 			for (const auto& f : knownFiles) {
+				if (f.ignored) continue;
 				if (needsPoster.contains(f.id))
 					posterIds << f.id;
 				if (!imdbIds.value(f.id).isEmpty())

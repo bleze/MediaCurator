@@ -1333,6 +1333,8 @@ void McMainWindow::setupUi()
 					connect(act, &QAction::triggered, this, [this, rowFile] {
 						DatabaseManager::instance().setFileIgnored(rowFile.id, false);
 						m_listModel->setIgnoredBatch({rowFile.id}, false);
+						m_listModel->refreshJobFilter();
+						m_jobPanel->refresh();
 						m_statusLabel->setText(tr("Unignored file"));
 					});
 				} else {
@@ -1340,6 +1342,8 @@ void McMainWindow::setupUi()
 					connect(act, &QAction::triggered, this, [this, rowFile] {
 						DatabaseManager::instance().setFileIgnored(rowFile.id, true);
 						m_listModel->setIgnoredBatch({rowFile.id}, true);
+						m_listModel->refreshJobFilter();
+						m_jobPanel->refresh();
 						m_statusLabel->setText(tr("Ignored file — switch to \"Ignored files\" filter to manage it"));
 					});
 				}
@@ -1987,6 +1991,8 @@ void McMainWindow::setupUi()
 				auto& db = DatabaseManager::instance();
 				for (qint64 fid : selectedFileIds) db.setFileIgnored(fid, false);
 				m_listModel->setIgnoredBatch(selectedFileIds, false);
+				m_listModel->refreshJobFilter();
+				m_jobPanel->refresh();
 				m_statusLabel->setText(tr("Unignored %1 file(s)").arg(selectedFileIds.size()));
 				QTimer::singleShot(0, this, [this, firstSelRow] {
 					const int n = m_listModel->rowCount();
@@ -2006,6 +2012,8 @@ void McMainWindow::setupUi()
 				auto& db = DatabaseManager::instance();
 				for (qint64 fid : selectedFileIds) db.setFileIgnored(fid, true);
 				m_listModel->setIgnoredBatch(selectedFileIds, true);
+				m_listModel->refreshJobFilter();
+				m_jobPanel->refresh();
 				m_statusLabel->setText(tr("Ignored %1 file(s) — switch to \"Ignored files\" filter to manage them")
 				    .arg(selectedFileIds.size()));
 				QTimer::singleShot(0, this, [this, firstSelRow] {
@@ -4288,6 +4296,7 @@ bool McMainWindow::analyzeSingleFile(qint64 fileId)
 	if (!fileOpt) return false;
 
 	FileRecord f = *fileOpt;
+	if (f.ignored) return false;
 	const auto streams = db.streamsForFile(f.id);
 
 	if (f.originalLanguage.isEmpty()) {
@@ -4432,8 +4441,7 @@ bool McMainWindow::analyzeSingleFile(qint64 fileId)
 	// right before the job actually runs (JobQueue::startJob) — a proposed job can
 	// sit in the queue long enough for the on-disk sidecar layout to change, so a
 	// snapshot frozen at proposal time would go stale.
-	(void)db.insertJob(job);
-	return true;
+	return db.insertJob(job) > 0;
 }
 
 void McMainWindow::setSubtitleLanguage(const FileRecord& file, const StreamRecord& stream,
@@ -4783,7 +4791,9 @@ void McMainWindow::onSimulate()
 {
 	if (m_simulateThread || m_analyzeThread) return;
 
-	const auto files = DatabaseManager::instance().allFiles();
+	QList<FileRecord> files;
+	for (const auto& f : DatabaseManager::instance().allFiles())
+		if (!f.ignored) files << f;
 	if (files.isEmpty()) return;
 
 	m_actAnalyze->setEnabled(false);
