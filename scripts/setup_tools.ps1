@@ -15,12 +15,14 @@ $ErrorActionPreference = "Stop"
 
 # ── Pinned versions ────────────────────────────────────────────────────────────
 #   To upgrade: bump the version + URLs, delete tools\windows\, re-run.
-#   FFPROBE_URLS: gyan.dev rolling "release" first; GitHub mirror is the same
-#   essentials build pinned to FFPROBE_VERSION (fallback when gyan.dev 503s).
-$FFPROBE_VERSION = "9.0.2"
+#   FFPROBE_URLS: the GitHub release asset first (gyan.dev often 503s in CI);
+#   the same essentials zip on gyan.dev is the fallback. Both are pinned to
+#   FFPROBE_VERSION — the rolling "release" zip is not used, so a later
+#   gyan release does not silently change the binary.
+$FFPROBE_VERSION = "9.1"
 $FFPROBE_URLS    = @(
-    "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
     "https://github.com/GyanD/codexffmpeg/releases/download/$FFPROBE_VERSION/ffmpeg-$FFPROBE_VERSION-essentials_build.zip"
+    "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$FFPROBE_VERSION-essentials_build.zip"
 )
 
 $MKV_VERSION     = "102.0"

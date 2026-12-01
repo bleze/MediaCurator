@@ -21,10 +21,15 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # which install whatever version they currently carry.
 DOVI_TOOL_VERSION="2.3.4"
 
-# Linux ffprobe: BtbN's LGPL build of this FFmpeg release branch (same major
-# line and licence as the Windows gyan.dev build). The asset is rebuilt as the
-# branch gets point releases, so this pins the branch, not an exact patch.
-FFMPEG_BRANCH="9.0"
+# ffprobe 9.1 on every platform.
+#   Linux: LGPL static build from FFmpeg-Builds (moved from BtbN/FFmpeg-Builds
+#   in Nov 2026). Only the current release branch is on the "latest" tag, and
+#   the asset is rebuilt as that branch gets point releases, so this pins the
+#   branch, not an exact patch.
+#   macOS: Homebrew's ffmpeg formula (alias ffmpeg@9). The install below
+#   refuses anything that is not this version.
+FFMPEG_VERSION="9.1"
+FFMPEG_BUILDS_REPO="FFmpeg-Builds/FFmpeg-Builds"
 
 case "$(uname)" in
     Darwin) PLATFORM="macos" ;;
@@ -59,19 +64,28 @@ echo ""
 # 1. ffprobe
 # ─────────────────────────────────────────────────────────────────────────────
 if [[ ! -f "$FFPROBE_BIN" ]] || $FORCE; then
-    echo "[ffprobe]"
+    echo "[ffprobe $FFMPEG_VERSION]"
 
     if [[ "$PLATFORM" == "macos" ]]; then
-        echo "  Installing via Homebrew..."
+        echo "  Installing ffmpeg $FFMPEG_VERSION via Homebrew..."
         brew install --quiet ffmpeg
-        cp "$(brew --prefix ffmpeg)/bin/ffprobe" "$FFPROBE_BIN"
+        BREW_FFPROBE="$(brew --prefix ffmpeg)/bin/ffprobe"
+        GOT="$("$BREW_FFPROBE" -version | awk 'NR==1 { print $3 }')"
+        case "$GOT" in
+            "${FFMPEG_VERSION}"*) ;;
+            *)
+                echo "Homebrew ffmpeg is $GOT; expected $FFMPEG_VERSION" >&2
+                exit 1
+                ;;
+        esac
+        cp "$BREW_FFPROBE" "$FFPROBE_BIN"
     else
-        echo "  Downloading from BtbN/FFmpeg-Builds (GitHub)..."
+        echo "  Downloading from ${FFMPEG_BUILDS_REPO} (GitHub)..."
         TMP_TAR=$(mktemp /tmp/ffprobe-XXXXXX.tar.xz)
         TMP_DIR=$(mktemp -d /tmp/ffprobe-XXXXXX)
-        curl -fsSL "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n${FFMPEG_BRANCH}-latest-linux64-lgpl-${FFMPEG_BRANCH}.tar.xz" \
+        curl -fsSL "https://github.com/${FFMPEG_BUILDS_REPO}/releases/download/latest/ffmpeg-n${FFMPEG_VERSION}-latest-linux64-lgpl-${FFMPEG_VERSION}.tar.xz" \
             -o "$TMP_TAR"
-        # BtbN archive layout: ffmpeg-n<branch>-latest-linux64-lgpl-<branch>/bin/{ffmpeg,ffprobe,...}
+        # Archive layout: ffmpeg-n<branch>-latest-linux64-lgpl-<branch>/bin/{ffmpeg,ffprobe,...}
         tar -xf "$TMP_TAR" -C "$TMP_DIR" --strip-components=1
         cp "$TMP_DIR/bin/ffprobe" "$FFPROBE_BIN"
         rm -rf "$TMP_TAR" "$TMP_DIR"
@@ -149,10 +163,10 @@ fi
 # 4. Version manifest
 # ─────────────────────────────────────────────────────────────────────────────
 if [[ "$PLATFORM" == "macos" ]]; then
-    FFPROBE_MANIFEST='{ "source": "brew" }'
+    FFPROBE_MANIFEST="{ \"source\": \"brew\", \"version\": \"$FFMPEG_VERSION\" }"
     MKV_MANIFEST='{ "source": "brew" }'
 else
-    FFPROBE_MANIFEST="{ \"source\": \"btbn-github-lgpl\", \"branch\": \"$FFMPEG_BRANCH\" }"
+    FFPROBE_MANIFEST="{ \"source\": \"ffmpeg-builds-lgpl\", \"branch\": \"$FFMPEG_VERSION\" }"
     MKV_MANIFEST='{ "source": "apt", "bundled": false }'
 fi
 
