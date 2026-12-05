@@ -79,7 +79,7 @@ FfprobeScanner::ScanResult FfprobeScanner::scanFile(const QString& filePath, qin
 
 QByteArray FfprobeScanner::invokeFfprobe(const QString& filePath) const
 {
-	DriveActivityMonitor::touchPath(filePath);
+	DriveActivityMonitor::touchPath(filePath, QStringLiteral("Scanning file (ffprobe)"));
 	QProcess proc;
 	const QStringList args = {
 		"-v", "quiet",

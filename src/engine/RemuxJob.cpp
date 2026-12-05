@@ -162,7 +162,7 @@ bool RemuxJob::copyFileWithProgress(const QString& srcPath, const QString& dstPa
 		if (bytesRead < 0 || out.write(buffer.constData(), bytesRead) != bytesRead)
 			return false;
 
-		DriveActivityMonitor::touch(driveGroup);
+		DriveActivityMonitor::touch(driveGroup, QStringLiteral("Remux: copying result back to storage"), dstPath);
 		copied += bytesRead;
 		const int percent = totalBytes > 0
 		    ? static_cast<int>(std::min<qint64>(100, copied * 100 / totalBytes))
@@ -179,7 +179,7 @@ bool RemuxJob::copyFileWithProgress(const QString& srcPath, const QString& dstPa
 
 void RemuxJob::run()
 {
-	DriveActivityMonitor::touchPath(m_inputPath);
+	DriveActivityMonitor::touchPath(m_inputPath, QStringLiteral("Remux starting (mkvmerge)"));
 	m_originalSize = QFileInfo(m_inputPath).size();
 
 	m_process = new QProcess(this);
@@ -220,7 +220,7 @@ void RemuxJob::onReadyRead()
 	// launch — re-touch on every chunk of its output so the drive-activity
 	// indicator stays lit for the whole mux instead of fading partway through
 	// a long one (touch() is internally rate-limited, safe to call this often).
-	DriveActivityMonitor::touchPath(m_inputPath);
+	DriveActivityMonitor::touchPath(m_inputPath, QStringLiteral("Remux in progress (mkvmerge)"));
 
 	m_readBuf += m_process->readAll();
 
@@ -318,7 +318,7 @@ void RemuxJob::onProcessFinished(int exitCode, QProcess::ExitStatus status)
 		     writeLog, stagedLocally, mkvmergePath, args, descriptionText, exitCode,
 		     regexMismatch, ffprobePath, expectedStreams, sourceIsDiscImage]() mutable {
 
-			DriveActivityMonitor::touchPath(inputPath);
+			DriveActivityMonitor::touchPath(inputPath, QStringLiteral("Remux: verifying output"));
 
 			// ── Verify before touching the source ──────────────────────────────
 			QList<StreamRecord> tmpStreams;

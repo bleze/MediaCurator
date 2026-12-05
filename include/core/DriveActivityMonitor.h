@@ -1,5 +1,6 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QList>
 #include <QMutex>
 #include <QObject>
 #include <QString>
@@ -22,18 +23,25 @@ public:
 	static DriveActivityMonitor& instance();
 
 	// Records disk activity for a known storage group (1..StorageGroupSettings::MaxGroup).
-	static void touch(int group);
+	// reason is a short human-readable cause ("Library scan", "Poster lookup")
+	// shown in the indicator's tooltip; path is the file/folder involved, if any.
+	static void touch(int group, const QString& reason, const QString& path = {});
 	// Convenience for call sites that only have a file path — resolves the
 	// group via StorageGroupSettings::groupForFilePath() itself.
-	static void touchPath(const QString& filePath);
+	static void touchPath(const QString& filePath, const QString& reason);
 
 	struct LastActivity {
-		int    group   = 0;  // 0 = none this run and nothing ever persisted
-		qint64 epochMs = 0;
+		int     group   = 0;  // 0 = none this run and nothing ever persisted
+		qint64  epochMs = 0;
+		QString reason;
+		QString path;
 	};
 
 	// In-memory: whatever touch() last recorded this run (0/0 if none yet).
 	static LastActivity current();
+	// Most recent first; consecutive touches with the same group+reason are
+	// merged into one entry (time/path refreshed), capped at kMaxRecent.
+	static QList<LastActivity> recent();
 	// Writes current() to AppSettings — call once at shutdown (McMainWindow::
 	// closeEvent) so the indicator can resume mid-fade across a restart instead
 	// of resetting to idle. A no-op if nothing was touched this run, so a
@@ -57,7 +65,9 @@ private:
 	QElapsedTimer m_lastAccepted;
 	bool          m_everTouched = false;
 	LastActivity  m_current;
+	QList<LastActivity> m_recent;
 	static constexpr qint64 kMinIntervalMs = 250;
+	static constexpr int    kMaxRecent     = 6;
 };
 
 } // namespace Mc

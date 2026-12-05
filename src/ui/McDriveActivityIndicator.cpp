@@ -4,6 +4,7 @@
 #include "ui/McCardDelegate.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QEasingCurve>
 #include <QHelpEvent>
 #include <QPainter>
@@ -26,8 +27,10 @@ McDriveActivityIndicator::McDriveActivityIndicator(QWidget* parent)
 	// before the app last closed (see DriveActivityMonitor::persist()).
 	const auto last = DriveActivityMonitor::loadPersisted();
 	if (last.group >= 1) {
-		m_activeGroup    = last.group;
-		m_lastActivityMs = last.epochMs;
+		m_activeGroup           = last.group;
+		m_lastActivityMs        = last.epochMs;
+		m_previousSessionReason = last.reason;
+		m_previousSessionPath   = last.path;
 
 		const qint64 totalMs   = qint64(StorageGroupSettings::spinDownMinutes(last.group)) * 60 * 1000;
 		const qint64 elapsedMs = QDateTime::currentMSecsSinceEpoch() - last.epochMs;
@@ -79,6 +82,19 @@ bool McDriveActivityIndicator::event(QEvent* e)
 	return QWidget::event(e);
 }
 
+namespace {
+
+QString elidedPath(const QString& path)
+{
+	constexpr int kMax = 90;
+	QString p = QDir::toNativeSeparators(path);
+	if (p.size() > kMax)
+		p = p.left(kMax / 3) + QStringLiteral("…") + p.right(kMax - kMax / 3 - 1);
+	return p;
+}
+
+} // namespace
+
 QString McDriveActivityIndicator::tooltipText() const
 {
 	const QString base = tr("Drive activity — lights up when MediaCurator touches a storage"
@@ -87,11 +103,44 @@ QString McDriveActivityIndicator::tooltipText() const
 	if (m_lastActivityMs <= 0)
 		return base;
 
-	const qint64 elapsedMin = qMax<qint64>(0, (QDateTime::currentMSecsSinceEpoch() - m_lastActivityMs) / 60000);
-	const QString sinceLine = StorageGroupSettings::multipleGroupsInUse()
-	    ? tr("Group %1 — %n minute(s) since last activity", "", int(elapsedMin)).arg(m_activeGroup)
-	    : tr("%n minute(s) since last activity", "", int(elapsedMin));
-	return base + QStringLiteral("\n\n") + sinceLine;
+	const qint64 nowMs        = QDateTime::currentMSecsSinceEpoch();
+	const bool   multiGroups  = StorageGroupSettings::multipleGroupsInUse();
+	const auto   minutesAgo   = [nowMs](qint64 epochMs) {
+		return int(qMax<qint64>(0, (nowMs - epochMs) / 60000));
+	};
+	const auto describe = [&](int group, qint64 epochMs, const QString& reason) {
+		const QString what = reason.isEmpty() ? tr("(reason not recorded)") : reason;
+		return multiGroups
+		    ? tr("%1 — group %2, %n minute(s) ago", "", minutesAgo(epochMs)).arg(what).arg(group)
+		    : tr("%1 — %n minute(s) ago", "", minutesAgo(epochMs)).arg(what);
+	};
+
+	QString text = base + QStringLiteral("\n\n");
+
+	const QList<DriveActivityMonitor::LastActivity> recent = DriveActivityMonitor::recent();
+	if (recent.isEmpty()) {
+		// Nothing touched a drive this run — the glow (if any) is the fade
+		// resumed from the previous session's last access.
+		text += tr("No drive access this session — the indicator is continuing the fade"
+		           " from the previous session.");
+		text += QStringLiteral("\n") + tr("Last access then: %1")
+		            .arg(describe(m_activeGroup, m_lastActivityMs, m_previousSessionReason));
+		if (!m_previousSessionPath.isEmpty())
+			text += QStringLiteral("\n    ") + elidedPath(m_previousSessionPath);
+		return text;
+	}
+
+	const auto& last = recent.front();
+	text += tr("Last access: %1").arg(describe(last.group, last.epochMs, last.reason));
+	if (!last.path.isEmpty())
+		text += QStringLiteral("\n    ") + elidedPath(last.path);
+
+	if (recent.size() > 1) {
+		text += QStringLiteral("\n\n") + tr("Earlier this session:");
+		for (int i = 1; i < recent.size(); ++i)
+			text += QStringLiteral("\n  • ") + describe(recent[i].group, recent[i].epochMs, recent[i].reason);
+	}
+	return text;
 }
 
 void McDriveActivityIndicator::paintEvent(QPaintEvent*)

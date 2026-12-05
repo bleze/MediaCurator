@@ -92,7 +92,7 @@ void TrackFlagService::runNext(qint64 fileId)
 	const QStringList args        = ActionEngine::buildPropEditArgs(fileOpt->path, json);
 	const QString     mkvpropedit = ExternalTools::instance().mkvpropeditPath();
 
-	DriveActivityMonitor::touchPath(fileOpt->path);
+	DriveActivityMonitor::touchPath(fileOpt->path, QStringLiteral("Editing track flags (mkvpropedit)"));
 	auto* proc = new QProcess(this);
 	m_running.insert(fileId, proc);
 	proc->setProcessChannelMode(QProcess::MergedChannels);

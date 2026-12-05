@@ -551,7 +551,7 @@ bool JobQueue::tryStartJob(const JobRecord& job)
 		const QStringList args        = ActionEngine::buildPropEditArgs(fileOpt->path, internalFlags);
 		const QString mkvpropeditPath = ExternalTools::instance().mkvpropeditPath();
 
-		DriveActivityMonitor::touch(storageGroup);
+		DriveActivityMonitor::touch(storageGroup, QStringLiteral("Job queue: editing track flags (mkvpropedit)"), fileOpt->path);
 		auto* proc = new QProcess(this);
 		m_runningByGroup[storageGroup].propEdit = proc;
 		proc->setProcessChannelMode(QProcess::MergedChannels);

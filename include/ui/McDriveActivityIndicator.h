@@ -38,6 +38,8 @@ private:
 
 	int                  m_activeGroup    = 1;
 	qint64               m_lastActivityMs = 0;   // epoch ms; 0 = no activity recorded yet
+	QString              m_previousSessionReason; // persisted cause, shown until this run touches a drive
+	QString              m_previousSessionPath;
 	qreal                m_level          = 0.0;
 	QPropertyAnimation*  m_fade           = nullptr;
 };

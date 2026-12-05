@@ -187,7 +187,7 @@ bool NfoParser::checkAndClearOwnWrite(const QString& nfoPath)
 bool NfoParser::writeMovieNfo(const QString& videoPath, const QString& imdbId,
                               const NfoMovieMeta& meta)
 {
-	DriveActivityMonitor::touchPath(videoPath);
+	DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Writing movie NFO"));
 	const QString nfoPath = nfoPathFor(videoPath);
 	// Register before the write so the watcher callback (if any) can skip it.
 	ownWrites().insert(nfoPath);
@@ -385,7 +385,7 @@ bool NfoParser::writeMovieNfo(const QString& videoPath, const QString& imdbId,
 
 bool NfoParser::writeSceneNfoFile(const QString& videoPath, const QByteArray& rawContent)
 {
-	DriveActivityMonitor::touchPath(videoPath);
+	DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Writing scene NFO"));
 	const QString nfoPath = nfoPathFor(videoPath);
 	ownWrites().insert(nfoPath);
 

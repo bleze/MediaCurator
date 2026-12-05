@@ -417,7 +417,7 @@ void ScanWorker::run()
 	auto& db = DatabaseManager::instance();
 	const qint64 scanRunId = db.beginScanRun(m_rootPath);
 	const int storageGroup = StorageGroupSettings::groupForRoot(m_rootPath);
-	DriveActivityMonitor::touch(storageGroup);
+	DriveActivityMonitor::touch(storageGroup, m_quickScan ? QStringLiteral("Quick scan started") : QStringLiteral("Full scan started"), m_rootPath);
 
 	FfprobeScanner scanner(m_ffprobePath);
 	const QStringList& exts = videoExtensions();
@@ -668,7 +668,7 @@ void ScanWorker::run()
 			const QString normDir = QDir::cleanPath(dir);
 			if (visitedDirs.contains(normDir)) return;
 			visitedDirs.insert(normDir);
-			DriveActivityMonitor::touch(storageGroup);
+			DriveActivityMonitor::touch(storageGroup, QStringLiteral("Quick scan: listing new/changed folder"), normDir);
 			const QFileInfoList entries = QDir(normDir).entryInfoList(dirFilters);
 			for (const QFileInfo& fi : entries) {
 				if (m_cancelled.loadRelaxed()) return;
@@ -729,7 +729,7 @@ void ScanWorker::run()
 		while (it.hasNext()) {
 			const QString path = it.next();
 			if (m_cancelled.loadRelaxed()) break;
-			DriveActivityMonitor::touch(storageGroup);
+			DriveActivityMonitor::touch(storageGroup, QStringLiteral("Full scan: walking folders"), path);
 
 			const QFileInfo fi(path);
 			if (!fi.isFile()) continue;

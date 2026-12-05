@@ -62,7 +62,7 @@ static QString buildSampledReadIntervals(double durationSec)
 QList<CueTiming> extractCueTimingsViaFfprobe(const QString& sourcePath, int streamIndex,
                                               double durationSec, const QAtomicInt* cancelFlag)
 {
-	DriveActivityMonitor::touchPath(sourcePath);
+	DriveActivityMonitor::touchPath(sourcePath, QStringLiteral("Subtitle sync: reading embedded subtitle timings"));
 	QProcess proc;
 	QStringList args = {"-v", "quiet", "-print_format", "json", "-show_packets"};
 	if (streamIndex >= 0)

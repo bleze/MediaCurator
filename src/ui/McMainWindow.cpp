@@ -5221,7 +5221,7 @@ void McMainWindow::onDownloadQueueChanged()
 	// temp/cache drive outside every storage group.
 	const int downloadingGroup = DownloadIntegrationSettings::downloadingStorageGroup();
 	if (downloadingGroup > 0 && !items.isEmpty())
-		DriveActivityMonitor::touch(downloadingGroup);
+		DriveActivityMonitor::touch(downloadingGroup, QStringLiteral("Download client queue is active (%1 item(s))").arg(items.size()));
 }
 
 void McMainWindow::updateDownloadQueueVisibility()
@@ -5258,7 +5258,7 @@ void McMainWindow::onDownloadsCompleted(QStringList /*names*/, QString /*provide
 	// download client whose temp/cache drive isn't part of any storage group.
 	const int finishedGroup = DownloadIntegrationSettings::downloadFinishedStorageGroup();
 	if (finishedGroup > 0)
-		DriveActivityMonitor::touch(finishedGroup);
+		DriveActivityMonitor::touch(finishedGroup, QStringLiteral("Download completed and moved to storage"));
 
 	// Shared across every provider — see DownloadIntegrationSettings' class
 	// comment for why this isn't looked up per-providerId.

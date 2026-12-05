@@ -167,7 +167,7 @@ QStringList ActionEngine::rebuildRemuxCommand(const FileRecord& file,
 
 QJsonArray ActionEngine::identifyAttachments(const QString& filePath) const
 {
-	DriveActivityMonitor::touchPath(filePath);
+	DriveActivityMonitor::touchPath(filePath, QStringLiteral("Reading attachments (mkvmerge)"));
 	QProcess proc;
 	proc.start(m_mkvmergePath, {"-J", filePath});
 	if (!proc.waitForFinished(10000)) {
@@ -381,7 +381,7 @@ bool ActionEngine::fixMislabeledSidecarSubtitle(const QString& path, double fps)
 {
 	if (fps <= 0.0) return false;
 
-	DriveActivityMonitor::touchPath(path);
+	DriveActivityMonitor::touchPath(path, QStringLiteral("Fixing sidecar subtitle timing"));
 	QFile f(path);
 	if (!f.open(QIODevice::ReadOnly)) return false;
 	const QString content = QString::fromUtf8(f.readAll());

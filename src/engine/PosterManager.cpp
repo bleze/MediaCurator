@@ -613,7 +613,7 @@ private:
 		// launch for each still-unresolved file.
 		QString imdbId = existing ? existing->imdbId : QString();
 		if (!existing) {
-			DriveActivityMonitor::touchPath(filePath);
+			DriveActivityMonitor::touchPath(filePath, QStringLiteral("Poster lookup: reading NFO / local artwork"));
 			imdbId = findNfoImdbId(filePath);
 
 			// A "<basename>-poster.<ext>" / "<basename>-fanart.<ext>" file next to
@@ -851,7 +851,7 @@ private:
 	{
 		if (sourcePath.isEmpty() || destPath.isEmpty() || QFile::exists(destPath))
 			return;
-		DriveActivityMonitor::touchPath(sourcePath);
+		DriveActivityMonitor::touchPath(sourcePath, QStringLiteral("Poster lookup: copying local artwork"));
 		if (!QFile::copy(sourcePath, destPath))
 			qWarning() << "PosterWorker: failed to cache local art" << sourcePath << "->" << destPath;
 	}
