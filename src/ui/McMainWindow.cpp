@@ -4250,6 +4250,7 @@ void McMainWindow::startDvProfileBackfill()
 	m_dvBackfillThread = new QThread;   // no parent — lifetime controlled explicitly, same as m_loadThread
 	m_dvBackfillWorker = new DvProfileBackfillWorker(ExternalTools::instance().ffprobePath());
 	m_dvBackfillWorker->setDetectSidecarSubtitleLanguage(m_profile->detectSidecarSubtitleLanguage());
+	m_dvBackfillWorker->setLibraryRoots(AppSettings::instance().value("scan/roots").toStringList());
 	m_dvBackfillWorker->moveToThread(m_dvBackfillThread);
 
 	connect(m_dvBackfillThread, &QThread::started, m_dvBackfillWorker, &DvProfileBackfillWorker::run);
@@ -4266,6 +4267,8 @@ void McMainWindow::startDvProfileBackfill()
 	// be in "Group by Movie" — see McFileListModel::scheduleGroupRebuild()).
 	connect(m_dvBackfillWorker, &DvProfileBackfillWorker::fileDolbyVisionFound, this,
 	        [this](qint64 fileId) { m_listModel->reloadFile(fileId); });
+	connect(m_dvBackfillWorker, &DvProfileBackfillWorker::fileRemoved,
+	        m_listModel, &McFileListModel::removeEntry);
 
 	// This can run for a long time over a NAS-hosted library with nothing else
 	// to show for it — unlike EditionBackfillWorker (pure filename regex, done

@@ -40,9 +40,9 @@ struct TrackDecision {
 // Values represent AVERAGE bitrate over the full file duration, not peak/burst.
 // Update these from Tools > Estimation Calibration Data after accumulating jobs.
 namespace FallbackBps {
-	constexpr double kAudio            =   192'000.0; // lossy audio (AC3, AAC, MP3, DTS core, E-AC3)
+	constexpr double kAudio = 110'000.0;                // lossy audio (AC3, AAC, MP3, DTS core, E-AC3)
 	constexpr double kDtsHdMa            = 3'500'000.0; // DTS-HD MA (lossless) — 5.1 (6ch) reference
-	constexpr double kDtsHdMaPerChannel  =   551'000.0; // kDtsHdMa / 6 — scale by actual channel count
+    constexpr double kDtsHdMaPerChannel =    686'000.0; // kDtsHdMa / 6 — scale by actual channel count
 	// DTS-HD HRA is a lossy high-bitrate extension over the DTS core, distinct from
 	// (and consistently lower than) lossless MA — sharing one constant between them
 	// overestimated an HRA-only track by ~1 GB on a real job (job 3514, ratio 0.617).

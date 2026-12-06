@@ -2,7 +2,31 @@
 #include "scanner/FfprobeScanner.h"
 #include "scanner/ScanWorker.h"
 
+#include <QDir>
+#include <QFileInfo>
+
 namespace Mc {
+
+namespace {
+// True only when the file's library root is reachable but the file itself isn't
+// there, i.e. it was deleted or moved outside the app. A sleeping/offline NAS
+// fails the root check too, and a file under no configured root can't be proven
+// gone either way. The root is re-checked after the file check so a NAS dropping
+// in between can't make a present file look missing.
+bool isGoneFromReachableRoot(const QString& filePath, const QStringList& roots)
+{
+	const QString path = QDir::cleanPath(filePath);
+	for (const QString& r : roots) {
+		const QString root = QDir::cleanPath(r);
+		if (root.isEmpty()) continue;
+		const QString prefix = root.endsWith(QLatin1Char('/')) ? root : root + QLatin1Char('/');
+		if (!path.startsWith(prefix, Qt::CaseInsensitive)) continue;
+		const auto rootReachable = [&root] { return QFileInfo(root).isDir(); };
+		return rootReachable() && !QFileInfo::exists(path) && rootReachable();
+	}
+	return false;
+}
+}
 
 DvProfileBackfillWorker::DvProfileBackfillWorker(QString ffprobePath, QObject* parent)
 	: QObject(parent), m_ffprobePath(std::move(ffprobePath))
@@ -42,8 +66,14 @@ void DvProfileBackfillWorker::run()
 					break;
 				}
 			}
+		} else if (isGoneFromReachableRoot(f.path, m_libraryRoots)) {
+			// Deleted or moved outside MediaCurator — drop the stale row (as a full
+			// scan would) instead of re-probing a file that no longer exists on
+			// every launch, waking the drive each time.
+			if (db.deleteFile(f.id))
+				emit fileRemoved(f.id);
 		}
-		// On failure (e.g. a NAS-hosted file temporarily unreachable), leave
+		// Any other failure (e.g. a NAS-hosted file temporarily unreachable) leaves
 		// dv_checked=0 so this file is retried on a later launch instead of being
 		// silently skipped forever.
 		++processed;

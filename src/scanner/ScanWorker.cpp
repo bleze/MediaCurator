@@ -404,12 +404,41 @@ StreamRecord firstVideoStream(const QList<StreamRecord>& streams)
 	}
 	return {};
 }
+
+// Comparison key for folder paths. Lower-cased because Windows (and default macOS)
+// file systems are case-insensitive; on a case-sensitive one this only errs on the
+// safe side — two folders differing just by case are never pruned for each other.
+QString dirKey(const QString& path)
+{
+	return QDir::cleanPath(path).toLower();
+}
+
+// Parent folder key of a dirKey(), keeping a drive root's trailing slash ("d:/").
+QString parentDirKey(const QString& key)
+{
+	const int slash = key.lastIndexOf(QLatin1Char('/'));
+	if (slash < 0) return {};
+	QString parent = key.left(slash);
+	if (parent.isEmpty() || parent.endsWith(QLatin1Char(':')))
+		parent += QLatin1Char('/');
+	return parent;
+}
 }
 
 void ScanWorker::run()
 {
 	if (m_rootPath.isEmpty()) {
 		emit error("No scan path set");
+		emit finished(0, 0, 0, 0, 0, 0, {}, {});
+		return;
+	}
+
+	// An unreachable root (NAS asleep/offline, drive unplugged) lists as empty,
+	// which the prune passes below can't tell apart from "everything was deleted":
+	// a full scan would drop every library row under it.
+	if (!QFileInfo(m_rootPath).isDir()) {
+		qWarning() << "ScanWorker: root not reachable, skipping scan:" << m_rootPath;
+		emit error(QStringLiteral("Folder not reachable: ") + m_rootPath);
 		emit finished(0, 0, 0, 0, 0, 0, {}, {});
 		return;
 	}
@@ -426,6 +455,16 @@ void ScanWorker::run()
 	QSet<QString> foundPaths;
 	ScanChangeList newFiles;
 	ScanChangeList removedFiles;
+
+	// Drops the library row of a file that's no longer on disk (shared by every prune pass).
+	auto removeRow = [&](const FileRecord& dbFile) {
+		const StreamRecord videoStream = firstVideoStream(db.streamsForFile(dbFile.id));
+		db.deleteFile(dbFile.id);
+		emit fileRemoved(dbFile.id);
+		removedFiles << ScanChangeEntry{ dbFile.id, dbFile.path, dbFile.sizeBytes,
+		                                dbFile.mediaType, videoStream, dbFile.edition };
+		++removed;
+	};
 
 	QElapsedTimer progressTimer;
 	progressTimer.start();
@@ -662,6 +701,9 @@ void ScanWorker::run()
 
 		QSet<QString> visitedDirs;
 		QSet<QString> changedKnownDirs;   // known dirs re-walked this run — see prune below
+		// dirKey(folder) -> dirKey of each subfolder its listing contained this run —
+		// see the vanished-folder prune below.
+		QHash<QString, QSet<QString>> listedSubdirs;
 		const auto dirFilters = QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks;
 		std::function<void(const QString&)> walkNewFolders = [&](const QString& dir) {
 			if (m_cancelled.loadRelaxed()) return;
@@ -670,6 +712,16 @@ void ScanWorker::run()
 			visitedDirs.insert(normDir);
 			DriveActivityMonitor::touch(storageGroup, QStringLiteral("Quick scan: listing new/changed folder"), normDir);
 			const QFileInfoList entries = QDir(normDir).entryInfoList(dirFilters);
+			// An empty listing only counts if the folder still exists — a failed
+			// read (e.g. the NAS dropping mid-walk) lists empty too.
+			if (!entries.isEmpty() || QDir(normDir).exists()) {
+				QSet<QString> subdirs;
+				for (const QFileInfo& fi : entries) {
+					if (fi.isDir())
+						subdirs.insert(dirKey(fi.absoluteFilePath()));
+				}
+				listedSubdirs.insert(dirKey(normDir), subdirs);
+			}
 			for (const QFileInfo& fi : entries) {
 				if (m_cancelled.loadRelaxed()) return;
 				if (fi.isDir()) {
@@ -705,12 +757,37 @@ void ScanWorker::run()
 				for (const auto& dbFile : db.filesUnderPath(dir)) {
 					if (QDir::cleanPath(QFileInfo(dbFile.path).absolutePath()) != dir) continue;
 					if (foundPaths.contains(dbFile.path)) continue;
-					const StreamRecord videoStream = firstVideoStream(db.streamsForFile(dbFile.id));
-					db.deleteFile(dbFile.id);
-					emit fileRemoved(dbFile.id);
-					removedFiles << ScanChangeEntry{ dbFile.id, dbFile.path, dbFile.sizeBytes,
-					                                dbFile.mediaType, videoStream, dbFile.edition };
-					++removed;
+					removeRow(dbFile);
+				}
+			}
+
+			// A known folder deleted (or renamed) outside the app never shows up in
+			// any listing, so neither the walk nor the prune above reaches it — its
+			// rows, and anything queued against them (e.g. the Dolby Vision recheck
+			// at startup), used to linger until a full scan. Removing a folder bumps
+			// its parent's mtime, so the parent was re-listed this run: a known folder
+			// missing from its nearest listed ancestor's listing is gone. Each such
+			// (rare) candidate is confirmed with one stat() before pruning, since the
+			// listing leaves out symlinks.
+			const QString rootKey = dirKey(m_rootPath);
+			for (const QString& dir : knownDirs) {
+				const QString key = dirKey(dir);
+				QString child = key;
+				bool missing = false;
+				while (child.size() > rootKey.size()) {
+					const QString parent = parentDirKey(child);
+					if (parent.isEmpty() || parent == child) break;
+					const auto it = listedSubdirs.constFind(parent);
+					if (it != listedSubdirs.constEnd()) {
+						missing = !it->contains(child);
+						break;
+					}
+					child = parent;
+				}
+				if (!missing || QFileInfo::exists(dir)) continue;
+				for (const auto& dbFile : db.filesUnderPath(dir)) {
+					if (dirKey(QFileInfo(dbFile.path).absolutePath()) == key)
+						removeRow(dbFile);
 				}
 			}
 
@@ -749,14 +826,8 @@ void ScanWorker::run()
 	if (!m_cancelled.loadRelaxed() && !m_quickScan) {
 		const auto dbFiles = db.filesUnderPath(m_rootPath);
 		for (const auto& dbFile : dbFiles) {
-			if (!foundPaths.contains(dbFile.path)) {
-				const StreamRecord videoStream = firstVideoStream(db.streamsForFile(dbFile.id));
-				db.deleteFile(dbFile.id);
-				emit fileRemoved(dbFile.id);
-				removedFiles << ScanChangeEntry{ dbFile.id, dbFile.path, dbFile.sizeBytes,
-				                                dbFile.mediaType, videoStream, dbFile.edition };
-				++removed;
-			}
+			if (!foundPaths.contains(dbFile.path))
+				removeRow(dbFile);
 		}
 
 		// A full scan visits everything, so it's the definitive moment to

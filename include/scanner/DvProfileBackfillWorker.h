@@ -2,6 +2,7 @@
 #include "core/DatabaseManager.h"
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <atomic>
 
 namespace Mc {
@@ -26,6 +27,9 @@ public:
 	// replaces every stream row for a file, so sidecars must be re-detected
 	// alongside ffprobe's container streams, not just left out.
 	void setDetectSidecarSubtitleLanguage(bool v) { m_detectSidecarSubtitleLanguage = v; }
+	// Library roots (scan/roots), passed in from the UI thread — used to tell a file
+	// that's really gone (its root is reachable) from a sleeping/offline NAS.
+	void setLibraryRoots(QStringList roots) { m_libraryRoots = std::move(roots); }
 	void cancel() { m_cancelled.store(true, std::memory_order_relaxed); }
 
 public slots:
@@ -35,6 +39,9 @@ signals:
 	// Emitted only for files that turned out to be Dolby Vision, so callers can
 	// refresh just that card instead of the whole library.
 	void fileDolbyVisionFound(qint64 fileId);
+	// Emitted after the library row of a file found deleted/moved outside the app
+	// was dropped, so the card can be removed.
+	void fileRemoved(qint64 fileId);
 	// current/total let the UI show real progress — unlike EditionBackfillWorker
 	// (pure filename regex, finishes near-instantly), each file here is a real
 	// ffprobe call that can take seconds over a NAS, so this can run for a long
@@ -44,6 +51,7 @@ signals:
 
 private:
 	QString           m_ffprobePath;
+	QStringList       m_libraryRoots;
 	bool              m_detectSidecarSubtitleLanguage = false;
 	std::atomic<bool> m_cancelled{false};
 };

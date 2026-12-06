@@ -186,6 +186,13 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` deferred
 - [x] **Pause/Resume button shows wrong state** — Fixed: button text/icon/enabled state is now derived from a single source of truth (`m_queue->isPaused()` + running/queued counts) inside `updateFooter()`, rather than being set imperatively in the click handlers.
 - [x] **Delete key not handled in job queue** — pressing Delete with items selected in McJobPanel should trigger the Remove action (same as the toolbar Remove button); currently does nothing
 
+### 2026-12-06 — startup NAS wake: Dolby Vision recheck of a deleted file
+
+- [x] `[P1]` **Full scan of an unreachable root deletes every library row under it** — Fixed 2026-12-06: `ScanWorker::run()` skips the scan (no prune) when the root isn't a reachable directory. — an offline NAS / unplugged drive lists as empty, so the full-scan prune treated every file as deleted (verified: 6/6 rows wiped in a harness run against the old code).
+- [x] `[P2]` **Quick Scan never prunes a known folder deleted outside the app** — Fixed 2026-12-06: a known folder missing from its nearest listed ancestor's listing (re-listed because its mtime moved) is confirmed with one `stat()` and its rows pruned. Empty listings only count if the folder still exists. — the changed-folder prune only covered folders that still exist, so rows of a deleted/renamed folder lingered until a full scan.
+- [x] `[P2]` **DV backfill retried a deleted file on every launch, waking the NAS** — Fixed 2026-12-06: on ffprobe failure, `DvProfileBackfillWorker` drops the row if the file is missing while its library root is reachable (root re-checked after the file check); an offline root or a file under no configured root still retries. — failure always left `dv_checked=0`, so a file deleted outside the app was re-probed at every startup forever.
+- [x] `[P3]` **Newly scanned files were ffprobed twice** — Fixed 2026-12-06: `upsertFile()` sets `dv_checked=1` (both callers pass a fresh ffprobe result). — the startup DV backfill re-probed every file added since the previous launch.
+
 ---
 
 ## Done ✅

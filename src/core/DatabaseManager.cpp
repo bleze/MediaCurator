@@ -740,12 +740,16 @@ std::optional<qint64> DatabaseManager::upsertFile(const FileRecord& rec)
 		existedBefore = pre.exec() && pre.next();
 	}
 
+	// dv_checked=1: every caller passes a record straight from a fresh ffprobe run,
+	// which already parsed the Dolby Vision fields — without this, each newly
+	// scanned file was ffprobed a second time by DvProfileBackfillWorker on the
+	// next launch, waking the drive for a file nothing had changed about.
 	QSqlQuery q(connection());
 	q.prepare(R"(
 		INSERT INTO files(path, filename, size_bytes, mtime_ms, created_ms, container, duration_s,
 						  overall_bitrate, original_language, scan_time, scan_run_id, needs_rescan,
-						  container_title)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+						  container_title, dv_checked)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)
 		ON CONFLICT(path) DO UPDATE SET
 			filename=excluded.filename,
 			size_bytes=excluded.size_bytes,
@@ -758,7 +762,8 @@ std::optional<qint64> DatabaseManager::upsertFile(const FileRecord& rec)
 			scan_time=excluded.scan_time,
 			scan_run_id=excluded.scan_run_id,
 			needs_rescan=excluded.needs_rescan,
-			container_title=excluded.container_title
+			container_title=excluded.container_title,
+			dv_checked=1
 	)");
 	q.addBindValue(rec.path);
 	q.addBindValue(rec.filename);
