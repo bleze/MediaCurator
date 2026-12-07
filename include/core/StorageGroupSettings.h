@@ -32,6 +32,8 @@ public:
 	// Resolve the storage group for a media file from its library root assignment.
 	[[nodiscard]] static int groupForFilePath(const QString& filePath);
 	[[nodiscard]] static int groupForFileId(qint64 fileId);
+	// Group of the drive `path` lives on (root, else same volume); 0 = no library drive, unlike groupForFilePath.
+	[[nodiscard]] static int driveGroupForPath(const QString& path);
 
 	// How many storage groups the UI offers (2–MaxGroup).
 	[[nodiscard]] static int uiMaxGroup();

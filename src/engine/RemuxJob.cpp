@@ -150,7 +150,7 @@ bool RemuxJob::copyFileWithProgress(const QString& srcPath, const QString& dstPa
 	// staged remux) — keep the drive-activity indicator boosted for every
 	// chunk actually written, not just once at the start, so it doesn't fade
 	// mid-copy on a large file.
-	const int driveGroup = StorageGroupSettings::groupForFilePath(dstPath);
+	const int driveGroup = StorageGroupSettings::driveGroupForPath(dstPath);
 
 	qint64 copied      = 0;
 	int    lastPercent = -1;
@@ -412,6 +412,7 @@ void RemuxJob::onProcessFinished(int exitCode, QProcess::ExitStatus status)
 			const QDateTime dirOrigCreated  = dirFi.birthTime();
 			const QDateTime dirOrigModified = dirFi.lastModified();
 
+			DriveActivityMonitor::touchPath(inputPath, QStringLiteral("Remux: replacing original file"));
 			const bool isInPlace = (finalOutputPath == inputPath);
 			if (stagedLocally) {
 				// outputPath is a local staging file — it lives on a different

@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 
+#include "core/StorageGroupSettings.h"
+
 namespace Mc {
 
 /**
@@ -13,7 +15,7 @@ namespace Mc {
  *
  * touch()/touchPath() are safe to call from any thread (scan/poster/job worker
  * threads all touch disk), including at high frequency — an internal debounce
- * drops calls that arrive within kMinIntervalMs of the last accepted one, so a
+ * drops calls that arrive within kMinIntervalMs of the group's last accepted one, so a
  * tight ScanWorker loop doesn't spam signal emissions. Qt's automatic queued
  * connection handles the cross-thread delivery to the GUI-thread indicator.
  */
@@ -26,8 +28,8 @@ public:
 	// reason is a short human-readable cause ("Library scan", "Poster lookup")
 	// shown in the indicator's tooltip; path is the file/folder involved, if any.
 	static void touch(int group, const QString& reason, const QString& path = {});
-	// Convenience for call sites that only have a file path — resolves the
-	// group via StorageGroupSettings::groupForFilePath() itself.
+	// Convenience for call sites that only have a path — resolves the group via
+	// StorageGroupSettings::driveGroupForPath(); a no-op for paths on no library drive.
 	static void touchPath(const QString& filePath, const QString& reason);
 
 	struct LastActivity {
@@ -62,8 +64,8 @@ private:
 	DriveActivityMonitor() = default;
 
 	QMutex        m_mutex;
-	QElapsedTimer m_lastAccepted;
-	bool          m_everTouched = false;
+	// Per group, so one group's steady touches can't swallow another group's.
+	QElapsedTimer m_lastAccepted[StorageGroupSettings::MaxGroup + 1];
 	LastActivity  m_current;
 	QList<LastActivity> m_recent;
 	static constexpr qint64 kMinIntervalMs = 250;

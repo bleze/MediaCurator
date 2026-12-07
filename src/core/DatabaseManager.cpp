@@ -1,4 +1,5 @@
 ﻿#include "core/DatabaseManager.h"
+#include "core/DriveActivityMonitor.h"
 #include "engine/TrackDecision.h"
 #include "scanner/NfoParser.h"
 
@@ -1148,6 +1149,17 @@ QList<FileRecord> DatabaseManager::filesUnderPath(const QString& rootPath) const
 		result.append(r);
 	}
 	return result;
+}
+
+int DatabaseManager::fileCountInFolder(const QString& folderPath) const
+{
+	QSqlQuery q(connection());
+	const QString prefix = likeDirPrefix(folderPath);
+	q.prepare("SELECT COUNT(*) FROM files WHERE path LIKE ? ESCAPE '\\' AND path NOT LIKE ? ESCAPE '\\'");
+	q.addBindValue(prefix);
+	q.addBindValue(prefix + QStringLiteral("/%"));
+	if (!q.exec() || !q.next()) return 0;
+	return q.value(0).toInt();
 }
 
 QHash<QString, qint64> DatabaseManager::allDirBaselineMtimes() const
@@ -3071,6 +3083,8 @@ void DatabaseManager::cleanupStalledJobs()
 		for (int i = 0; i + 1 < arr.size(); ++i) {
 			if (arr.at(i).toString() == "-o") {
 				const QString tmpPath = arr.at(i + 1).toString();
+				if (!tmpPath.isEmpty())
+					DriveActivityMonitor::touchPath(tmpPath, QStringLiteral("Startup: removing stalled remux temp file"));
 				if (!tmpPath.isEmpty() && QFile::exists(tmpPath)) {
 					QFile::remove(tmpPath);
 					qDebug() << "Removed stalled temp file:" << tmpPath;

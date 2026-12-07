@@ -250,6 +250,7 @@ QList<StreamRecord> ScanWorker::scanSidecarSubtitles(const QString& videoPath, i
 	const QFileInfo videoFi(videoPath);
 	const QString dir      = videoFi.absolutePath();
 	const QString baseName = videoFi.completeBaseName();  // filename without last extension
+	DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Scanning sidecar subtitles"));
 
 	const QStringList nameFilters = {"*.srt","*.ass","*.ssa","*.vtt","*.sub"};
 	const QFileInfoList candidates = QDir(dir).entryInfoList(nameFilters, QDir::Files);
@@ -433,6 +434,9 @@ void ScanWorker::run()
 		return;
 	}
 
+	const int storageGroup = StorageGroupSettings::groupForRoot(m_rootPath);
+	DriveActivityMonitor::touch(storageGroup, m_quickScan ? QStringLiteral("Quick scan started") : QStringLiteral("Full scan started"), m_rootPath);
+
 	// An unreachable root (NAS asleep/offline, drive unplugged) lists as empty,
 	// which the prune passes below can't tell apart from "everything was deleted":
 	// a full scan would drop every library row under it.
@@ -445,9 +449,6 @@ void ScanWorker::run()
 
 	auto& db = DatabaseManager::instance();
 	const qint64 scanRunId = db.beginScanRun(m_rootPath);
-	const int storageGroup = StorageGroupSettings::groupForRoot(m_rootPath);
-	DriveActivityMonitor::touch(storageGroup, m_quickScan ? QStringLiteral("Quick scan started") : QStringLiteral("Full scan started"), m_rootPath);
-
 	FfprobeScanner scanner(m_ffprobePath);
 	const QStringList& exts = videoExtensions();
 

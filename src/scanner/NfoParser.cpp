@@ -100,6 +100,7 @@ QString NfoParser::nfoPathFor(const QString& videoPath)
 
 QString NfoParser::readImdbId(const QString& videoPath)
 {
+	DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Reading NFO for IMDb id"));
 	static const QRegularExpression re(R"(\btt\d{7,8}\b)");
 
 	auto scanFile = [&](const QString& path) -> QString {
@@ -140,6 +141,7 @@ QString NfoParser::readImdbId(const QString& videoPath)
 
 NfoParser::SceneNfoScan NfoParser::scanSceneNfo(const QString& videoPath)
 {
+	DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Reading scene NFO"));
 	const QString path = nfoPathFor(videoPath);
 	if (!QFileInfo::exists(path)) return { false, {} };   // confirmed: no .nfo at all
 

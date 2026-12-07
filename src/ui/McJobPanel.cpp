@@ -1,4 +1,5 @@
 #include "ui/McJobPanel.h"
+#include "core/DriveActivityMonitor.h"
 #include "ui/McSceneNfoDialog.h"
 #include "core/AppSettings.h"
 #include "core/StorageGroupSettings.h"
@@ -842,6 +843,7 @@ void McJobPanel::setupUi()
 							const QString videoBaseName = QFileInfo(filePath).completeBaseName();
 							const QString newPath = ActionEngine::insertLanguageIntoSidecarPath(
 								streamCopy.externalPath, videoBaseName, code);
+							DriveActivityMonitor::touchPath(streamCopy.externalPath, QStringLiteral("Renaming sidecar subtitle (language)"));
 							if (!QFile::rename(streamCopy.externalPath, newPath)) return;
 							// Patch the DB row directly instead of a full rescan — a rescan
 							// unconditionally deletes any proposed/queued job for this file

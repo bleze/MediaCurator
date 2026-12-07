@@ -653,7 +653,7 @@ private:
 					applyTmdbInfo(info, imdbId);
 				} else {
 					// Poster named by baseStem — no imdbId known; try title search to recover it.
-					const auto [title, yearHint] = bestTitleAndYear(*fileOpt);
+					const auto [title, yearHint] = bestTitleAndYear(*fileOpt, /*mayListFolder=*/!existing);
 					if (!title.isEmpty()) {
 						const bool preferTv = pathLooksLikeTv(filePath);
 						const TmdbInfo info = fetchTmdbInfoByTitle(title, yearHint, preferTv);
@@ -700,7 +700,7 @@ private:
 		if (!imdbId.isEmpty()) {
 			info = fetchTmdbInfo(imdbId);
 		} else {
-			const auto [title, yearHint] = bestTitleAndYear(*fileOpt);
+			const auto [title, yearHint] = bestTitleAndYear(*fileOpt, /*mayListFolder=*/!existing);
 			if (!title.isEmpty())
 				info = fetchTmdbInfoByTitle(title, yearHint, pathLooksLikeTv(filePath));
 			if (!info.imdbId.isEmpty())
@@ -760,6 +760,7 @@ private:
 
 	QString findNfoImdbId(const QString& filePath)
 	{
+		DriveActivityMonitor::touchPath(filePath, QStringLiteral("Poster lookup: reading NFO"));
 		const QDir dir(QFileInfo(filePath).absolutePath());
 		const QStringList nfoFiles = dir.entryList({"*.nfo"}, QDir::Files);
 		static const QRegularExpression imdbRe(R"(\btt\d{7,8}\b)");
@@ -1186,7 +1187,7 @@ private:
 
 	// Derive the best human-readable search title and an optional year hint from
 	// the file's location and embedded metadata, mirroring the UI's suggestion logic.
-	static std::pair<QString, int> bestTitleAndYear(const FileRecord& file)
+	static std::pair<QString, int> bestTitleAndYear(const FileRecord& file, bool mayListFolder)
 	{
 		auto parseYear = [](const QString& s) -> std::pair<QString, int> {
 			static const QRegularExpression yearRe(R"(\b((?:19|20)\d{2})\b)");
@@ -1199,7 +1200,14 @@ private:
 		static const QStringList kVideoExts{
 		    "*.mkv","*.mp4","*.avi","*.m4v","*.mov","*.wmv","*.ts","*.m2ts","*.mpg","*.mpeg"};
 		const QDir folder = QFileInfo(file.path).dir();
-		const int videoCount = folder.entryList(kVideoExts, QDir::Files).count();
+		int videoCount = 0;
+		if (mayListFolder) {
+			// First lookup only: a scan just found this file (drive awake) and may not have stored its siblings yet.
+			DriveActivityMonitor::touchPath(file.path, QStringLiteral("Poster lookup: listing movie folder for title"));
+			videoCount = folder.entryList(kVideoExts, QDir::Files).count();
+		} else {
+			videoCount = DatabaseManager::instance().fileCountInFolder(folder.path());
+		}
 
 		if (videoCount == 1)
 			return parseYear(folder.dirName());

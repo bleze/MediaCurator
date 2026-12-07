@@ -795,6 +795,7 @@ void SubtitleDownloadWorker::run()
 		resultMap[r.language].append(r);
 
 	// Capture the folder's timestamps before dropping new .srt files into it.
+	DriveActivityMonitor::touchPath(m_videoPath, QStringLiteral("Subtitle download: reading folder timestamps"));
 	const QFileInfo dirFi(dir);
 	const QDateTime dirOrigCreated  = dirFi.birthTime();
 	const QDateTime dirOrigModified = dirFi.lastModified();
@@ -934,6 +935,7 @@ void SubtitleDownloadWorker::run()
 			if (!passed)
 				continue; // try next candidate
 
+			DriveActivityMonitor::touchPath(savePath, QStringLiteral("Saving downloaded subtitle"));
 			QFile f(savePath);
 			if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
 				failReason = QStringLiteral("Cannot write to %1: %2").arg(savePath, f.errorString());
@@ -977,8 +979,10 @@ void SubtitleDownloadWorker::run()
 	}
 
 #ifdef Q_OS_WIN
-	if (downloaded > 0)
+	if (downloaded > 0) {
+		DriveActivityMonitor::touchPath(m_videoPath, QStringLiteral("Subtitle download: restoring folder timestamp"));
 		preserveDirTimestamps(dir, dirOrigCreated, dirOrigModified);
+	}
 #endif
 
 	QString statusMsg;

@@ -106,6 +106,57 @@ int StorageGroupSettings::groupForFilePath(const QString& filePath)
 	return groupForRoot(bestRoot);
 }
 
+// "x:" for a drive letter, "//server" for UNC — a NAS box counts as one volume across its shares.
+static QString volumeKey(const QString& normPath)
+{
+	if (normPath.startsWith(QLatin1String("//"))) {
+		const qsizetype slash = normPath.indexOf(QLatin1Char('/'), 2);
+		return (slash < 0 ? normPath : normPath.left(slash)).toLower();
+	}
+	if (normPath.size() >= 2 && normPath.at(1) == QLatin1Char(':'))
+		return normPath.left(2).toLower();
+	return normPath.startsWith(QLatin1Char('/')) ? QStringLiteral("/") : QString();
+}
+
+int StorageGroupSettings::driveGroupForPath(const QString& path)
+{
+	const QString norm = normalizedRoot(path);
+	if (norm.isEmpty())
+		return 0;
+#ifdef Q_OS_WIN
+	constexpr Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+#else
+	constexpr Qt::CaseSensitivity cs = Qt::CaseSensitive;
+#endif
+
+	const QStringList roots = AppSettings::instance().value(QStringLiteral("scan/roots")).toStringList();
+	QString bestRoot;
+	for (const QString& root : roots) {
+		const QString r = normalizedRoot(root);
+		if (r.isEmpty() || r.size() <= bestRoot.size() || !norm.startsWith(r, cs))
+			continue;
+		if (norm.size() == r.size() || norm.at(r.size()) == QLatin1Char('/') || r.endsWith(QLatin1Char('/')))
+			bestRoot = r;
+	}
+	if (!bestRoot.isEmpty())
+		return groupForRoot(bestRoot);
+
+	const QString volume = volumeKey(norm);
+	if (volume.isEmpty() || volume == QLatin1String("/"))
+		return 0;
+	int group = 0;
+	for (const QString& root : roots) {
+		const QString r = normalizedRoot(root);
+		if (r.isEmpty() || volumeKey(r) != volume)
+			continue;
+		const int g = groupForRoot(r);
+		if (group != 0 && g != group)
+			return 0;
+		group = g;
+	}
+	return group;
+}
+
 int StorageGroupSettings::groupForFileId(qint64 fileId)
 {
 	const auto fileOpt = DatabaseManager::instance().fileById(fileId);

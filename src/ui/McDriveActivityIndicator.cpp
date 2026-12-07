@@ -25,7 +25,8 @@ McDriveActivityIndicator::McDriveActivityIndicator(QWidget* parent)
 	// Resume mid-fade across a restart instead of always coming up idle —
 	// the drive may well still be spinning from something touched just
 	// before the app last closed (see DriveActivityMonitor::persist()).
-	const auto last = DriveActivityMonitor::loadPersisted();
+	const auto current = DriveActivityMonitor::current();
+	const auto last    = current.group >= 1 ? current : DriveActivityMonitor::loadPersisted();
 	if (last.group >= 1) {
 		m_activeGroup           = last.group;
 		m_lastActivityMs        = last.epochMs;

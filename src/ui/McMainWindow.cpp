@@ -158,10 +158,9 @@ void logRestartDebug(const QString& line)
 // title embedded in the container tags; fall back to parsing the filename.
 static QString smartSuggestedTitle(const Mc::FileRecord& file)
 {
+	// From the DB, not a folder listing — pre-filling a search box isn't worth spinning up the NAS.
 	const QDir folder = QFileInfo(file.path).dir();
-	static const QStringList kVideoExts{
-	    "*.mkv","*.mp4","*.avi","*.m4v","*.mov","*.wmv","*.ts","*.m2ts","*.mpg","*.mpeg"};
-	const int videoCount = folder.entryList(kVideoExts, QDir::Files).count();
+	const int videoCount = Mc::DatabaseManager::instance().fileCountInFolder(folder.path());
 	if (videoCount == 1)
 		return folder.dirName();
 	if (!file.containerTitle.isEmpty()) {
@@ -345,12 +344,15 @@ static void removeSidecarFiles(const QString& videoPath)
 static void deleteFileAndSidecarsAsync(const QString& videoPath)
 {
 	(void)QtConcurrent::run([videoPath] {
+		Mc::DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Deleting file from disk"));
 		// Stat before removing — after QFile::remove() the size is gone, and a
 		// stat can itself be slow to fail on a stale/unmounted share, so it
 		// happens here on the worker thread rather than blocking the caller.
 		const qint64 sizeBytes = QFileInfo(videoPath).size();
 		QFile::remove(videoPath);
 		removeSidecarFiles(videoPath);
+		// A sleeping NAS can take a while to wake — re-touch so the fade starts when it went idle.
+		Mc::DriveActivityMonitor::touchPath(videoPath, QStringLiteral("Deleting file from disk"));
 
 		if (sizeBytes > 0) {
 			QMetaObject::invokeMethod(qApp, [sizeBytes] {
@@ -380,8 +382,11 @@ static bool isConfiguredScanRoot(const QString& folder)
 static void deleteFoldersAsync(const QStringList& folderPaths, qint64 totalBytes)
 {
 	(void)QtConcurrent::run([folderPaths, totalBytes] {
-		for (const QString& folder : folderPaths)
+		for (const QString& folder : folderPaths) {
+			Mc::DriveActivityMonitor::touchPath(folder, QStringLiteral("Deleting folder from disk"));
 			QDir(folder).removeRecursively();
+			Mc::DriveActivityMonitor::touchPath(folder, QStringLiteral("Deleting folder from disk"));
+		}
 
 		if (totalBytes > 0) {
 			QMetaObject::invokeMethod(qApp, [totalBytes] {
@@ -4457,6 +4462,7 @@ void McMainWindow::setSubtitleLanguage(const FileRecord& file, const StreamRecor
 		const QString videoBaseName = QFileInfo(file.path).completeBaseName();
 		const QString newPath = ActionEngine::insertLanguageIntoSidecarPath(
 			stream.externalPath, videoBaseName, langCode);
+		DriveActivityMonitor::touchPath(stream.externalPath, QStringLiteral("Renaming sidecar subtitle (language)"));
 		if (!QFile::rename(stream.externalPath, newPath)) {
 			m_statusLabel->setText(tr("Failed to rename %1")
 				.arg(QFileInfo(stream.externalPath).fileName()));
@@ -5283,6 +5289,7 @@ void McMainWindow::launchInDefaultPlayer(const QString& rawPath)
 	// Delegates to the OS shell (ShellExecute / LSOpenURLsWithRole / xdg-open),
 	// which resolves the file's registered default app by extension — whatever
 	// the user has set as their system default player, not a specific hardcoded app.
+	DriveActivityMonitor::touchPath(rawPath, QStringLiteral("Opening in default player"));
 	QDesktopServices::openUrl(QUrl::fromLocalFile(rawPath));
 }
 

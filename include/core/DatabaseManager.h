@@ -307,6 +307,8 @@ public:
 	QList<FileRecord> filesUnderPath(const QString& rootPath) const;
 	int fileCount() const;
 	int fileCountUnderPath(const QString& rootPath) const;
+	// Library files directly in `folderPath` (not subfolders) — answers "is this the folder's only video" without touching disk.
+	[[nodiscard]] int fileCountInFolder(const QString& folderPath) const;
 	int removeFilesUnderPath(const QString& rootPath);
 	bool deleteFile(qint64 fileId);
 	void updateFilePath(qint64 fileId, const QString& newPath, const QString& newFilename);

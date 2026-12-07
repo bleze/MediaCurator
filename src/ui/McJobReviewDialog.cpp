@@ -3,6 +3,7 @@
 #include "ui/McJobListModel.h"
 #include "ui/McWindowGeometry.h"
 #include "core/DatabaseManager.h"
+#include "core/DriveActivityMonitor.h"
 #include "engine/TrackDecision.h"
 
 #include <QDialogButtonBox>
@@ -129,6 +130,7 @@ McJobReviewDialog::McJobReviewDialog(
 	    const QJsonArray argsArr =
 	        QJsonDocument::fromJson(commandArgsJson.toUtf8()).array();
 	    if (argsArr.size() >= 2 && argsArr[0].toString() == QLatin1String("-o")) {
+	        DriveActivityMonitor::touchPath(argsArr[1].toString(), QStringLiteral("Job review: reading output size"));
 	        const QFileInfo fi(argsArr[1].toString());
 	        tmpSize = fi.exists() ? fi.size() : 0;
 	    }

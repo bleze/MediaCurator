@@ -1,4 +1,5 @@
 #include "engine/RemuxSafety.h"
+#include "core/DriveActivityMonitor.h"
 
 #include <QCoreApplication>
 #include <QJsonArray>
@@ -80,6 +81,7 @@ Identify parseIdentifyJson(const QByteArray& json)
 
 Identify identify(const QString& mkvmergePath, const QString& path)
 {
+	DriveActivityMonitor::touchPath(path, QStringLiteral("Remux: checking output completeness (mkvmerge)"));
 	QProcess p;
 	p.start(mkvmergePath, { QStringLiteral("-J"), path });
 	if (!p.waitForFinished(180000)) {

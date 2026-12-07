@@ -1,6 +1,7 @@
 #include "ui/FileReveal.h"
 
 #include "core/AppSettings.h"
+#include "core/DriveActivityMonitor.h"
 
 #include <QDesktopServices>
 #include <QDir>
@@ -15,6 +16,7 @@ namespace Mc {
 
 void revealInFileManager(const QString& path)
 {
+	DriveActivityMonitor::touchPath(path, QStringLiteral("Showing in file manager"));
 	const bool forceExplorer =
 	    AppSettings::instance().value("settings/alwaysUseExplorerForReveal", false).toBool();
 

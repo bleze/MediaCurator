@@ -1,4 +1,5 @@
 #include "engine/DeepDvScanWorker.h"
+#include "core/DriveActivityMonitor.h"
 
 #include <QDir>
 #include <QJsonArray>
@@ -16,11 +17,13 @@ namespace {
 // here since mkvextract/dovi_tool can run for minutes on a large 4K track.
 // Returns false on cancellation, on a failure to even launch (missing binary),
 // or on a non-zero exit code.
-bool runCancelable(QProcess& proc, const QAtomicInt& cancelled)
+bool runCancelable(QProcess& proc, const QAtomicInt& cancelled, const QString& libraryPath = {})
 {
 	if (!proc.waitForStarted(5000))
 		return false;
 	while (proc.state() != QProcess::NotRunning) {
+		if (!libraryPath.isEmpty())
+			DriveActivityMonitor::touchPath(libraryPath, QStringLiteral("Deep DV scan: reading video track"));
 		if (!proc.waitForFinished(200) && cancelled.loadRelaxed() != 0) {
 			proc.kill();
 			proc.waitForFinished(2000);
@@ -56,7 +59,7 @@ bool DeepDvScanWorker::resolveMkvExtractTrackId(int& outTrackId, QString& outErr
 {
 	QProcess identify;
 	identify.start(m_mkvmergePath, {"-J", m_filePath});
-	if (!runCancelable(identify, m_cancelled)) {
+	if (!runCancelable(identify, m_cancelled, m_filePath)) {
 		outError = tr("mkvmerge -J failed to identify tracks");
 		return false;
 	}
@@ -106,7 +109,7 @@ bool DeepDvScanWorker::scanOne(QString& outElType, QString& outError)
 		QProcess extract;
 		extract.start(m_mkvextractPath, {"tracks", m_filePath,
 			QString("%1:%2").arg(trackId).arg(extractedPath)});
-		ok = runCancelable(extract, m_cancelled);
+		ok = runCancelable(extract, m_cancelled, m_filePath);
 		if (!ok) outError = tr("mkvextract failed to extract the video track");
 	}
 

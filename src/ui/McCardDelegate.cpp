@@ -1,4 +1,5 @@
 #include "ui/McCardDelegate.h"
+#include "core/DriveActivityMonitor.h"
 #include "ui/McFileListModel.h"
 #include "ui/McJobListModel.h"
 #include "ui/McLanguageFlags.h"
@@ -241,6 +242,7 @@ static QStringList subtitlePreviewCues(const QString& path, int maxCues = 3)
 	    ext != QLatin1String("ssa") && ext != QLatin1String("vtt"))
 		return {};
 
+	Mc::DriveActivityMonitor::touchPath(path, QStringLiteral("Reading subtitle preview (tooltip)"));
 	QFile f(path);
 	if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
 

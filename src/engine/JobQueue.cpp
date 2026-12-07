@@ -649,6 +649,7 @@ bool JobQueue::tryStartJob(const JobRecord& job)
 	    [self = QPointer<JobQueue>(this), job, file = *fileOpt, dbStreams, sidecarPaths,
 	     preflightFfprobePath, storageGroup, activation]() {
 		RemuxPreflight r;
+		DriveActivityMonitor::touchPath(file.path, QStringLiteral("Job queue: remux preflight (free space, sidecars)"));
 		const QString dirPath = QFileInfo(file.path).absolutePath();
 
 		if (file.sizeBytes > 0) {
@@ -1041,7 +1042,9 @@ void JobQueue::finishTagEditJob(int storageGroup, qint64 jobId, qint64 fileId, b
 			const QJsonArray paths = QJsonDocument::fromJson(sidecarDeletionsJson.toUtf8()).array();
 			for (const QJsonValue& v : paths) {
 				const QString path = v.toString();
-				if (!path.isEmpty() && !QFile::remove(path))
+				if (path.isEmpty()) continue;
+				DriveActivityMonitor::touchPath(path, QStringLiteral("Job queue: deleting sidecar subtitle"));
+				if (!QFile::remove(path))
 					qWarning() << "JobQueue: failed to delete sidecar" << path;
 			}
 		}
@@ -1061,7 +1064,9 @@ void JobQueue::finishTagEditJob(int storageGroup, qint64 jobId, qint64 fileId, b
 				const bool wantForced = ch.value(QLatin1String("forced"), s.isForced);
 				const QString newPath = ActionEngine::computeRenamedSidecarPath(
 					s.externalPath, wantForced);
-				if (newPath != s.externalPath && !QFile::rename(s.externalPath, newPath))
+				if (newPath == s.externalPath) continue;
+				DriveActivityMonitor::touchPath(s.externalPath, QStringLiteral("Job queue: renaming sidecar subtitle"));
+				if (!QFile::rename(s.externalPath, newPath))
 					qWarning() << "JobQueue: failed to rename sidecar"
 					           << s.externalPath << "->" << newPath;
 			}
@@ -1138,6 +1143,7 @@ void JobQueue::restoreDirTimestampForJob(qint64 jobId, qint64 fileId)
 	const auto fileOpt = DatabaseManager::instance().fileById(fileId);
 	if (!fileOpt) return;
 	const QString dirPath = QFileInfo(fileOpt->path).absolutePath();
+	DriveActivityMonitor::touchPath(dirPath, QStringLiteral("Job queue: restoring folder timestamp"));
 	preserveDirTimestamps(dirPath, snap.origCreated, snap.origModified);
 #else
 	Q_UNUSED(fileId);
@@ -1379,6 +1385,7 @@ void JobQueue::deleteMergedSidecars(qint64 jobId)
 		const QString path = v.toString();
 		if (path.isEmpty()) continue;
 		deletedPaths.insert(path);
+		DriveActivityMonitor::touchPath(path, QStringLiteral("Job queue: deleting merged sidecar"));
 		if (!QFile::remove(path))
 			qWarning() << "JobQueue: failed to delete sidecar" << path;
 	}
@@ -1474,6 +1481,7 @@ void JobQueue::commitReview(qint64 jobId)
 			}
 		}
 
+		DriveActivityMonitor::touchPath(srcPath, QStringLiteral("Job queue: replacing original file (reviewed job)"));
 		const bool isInPlace = (finalPath == srcPath);
 		const QFileInfo origFi(srcPath);
 		const QDateTime origCreated  = origFi.birthTime();
@@ -1598,6 +1606,7 @@ void JobQueue::rejectReview(qint64 jobId, bool reanalyze)
 	m_reviewSrcPath.clear();
 	m_reviewOrigSize = 0;
 
+	DriveActivityMonitor::touchPath(tmpPath, QStringLiteral("Job queue: discarding rejected output"));
 	QFile::remove(tmpPath);
 	restoreDirTimestampForJob(jobId, fileId);
 

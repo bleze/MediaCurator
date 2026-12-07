@@ -15,6 +15,8 @@ DriveActivityMonitor& DriveActivityMonitor::instance()
 
 void DriveActivityMonitor::touch(int group, const QString& reason, const QString& path)
 {
+	if (group < StorageGroupSettings::MinGroup || group > StorageGroupSettings::MaxGroup)
+		return;
 	auto& self = instance();
 	bool emitSignal = false;
 	{
@@ -28,11 +30,10 @@ void DriveActivityMonitor::touch(int group, const QString& reason, const QString
 			if (self.m_recent.size() > kMaxRecent)
 				self.m_recent.removeLast();
 		}
-		emitSignal = !self.m_everTouched || self.m_lastAccepted.hasExpired(kMinIntervalMs);
-		if (emitSignal) {
-			self.m_everTouched = true;
-			self.m_lastAccepted.start();
-		}
+		QElapsedTimer& lastAccepted = self.m_lastAccepted[group];
+		emitSignal = !lastAccepted.isValid() || lastAccepted.hasExpired(kMinIntervalMs);
+		if (emitSignal)
+			lastAccepted.start();
 	}
 	if (emitSignal)
 		emit self.activity(group);
@@ -40,7 +41,7 @@ void DriveActivityMonitor::touch(int group, const QString& reason, const QString
 
 void DriveActivityMonitor::touchPath(const QString& filePath, const QString& reason)
 {
-	touch(StorageGroupSettings::groupForFilePath(filePath), reason, filePath);
+	touch(StorageGroupSettings::driveGroupForPath(filePath), reason, filePath);
 }
 
 DriveActivityMonitor::LastActivity DriveActivityMonitor::current()
