@@ -25,12 +25,12 @@ $FFPROBE_URLS    = @(
     "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$FFPROBE_VERSION-essentials_build.zip"
 )
 
-$MKV_VERSION     = "102.0"
-$MKV_URL         = "https://mkvtoolnix.download/windows/releases/102.0/mkvtoolnix-64-bit-102.0.7z"
+$MKV_VERSION     = "104.0"
+$MKV_URL         = "https://mkvtoolnix.download/windows/releases/104.0/mkvtoolnix-64-bit-104.0.7z"
 
 # dovi_tool (MIT) — used by the opt-in "Deep Scan for FEL/MEL" action, unlike
 # ffprobe/mkvmerge which are LGPL/GPL and can't be linked, just invoked.
-$DOVI_TOOL_VERSION = "2.3.4"
+$DOVI_TOOL_VERSION = "2.3.5"
 $DOVI_TOOL_URL      = "https://github.com/quietvoid/dovi_tool/releases/download/$DOVI_TOOL_VERSION/dovi_tool-$DOVI_TOOL_VERSION-x86_64-pc-windows-msvc.zip"
 
 # ── Paths ──────────────────────────────────────────────────────────────────────

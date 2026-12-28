@@ -1,6 +1,6 @@
 dovi_tool
 =========
-Version bundled: 2.3.4
+Version bundled: 2.3.5
 Source:          https://github.com/quietvoid/dovi_tool/releases
 Upstream source: https://github.com/quietvoid/dovi_tool
 

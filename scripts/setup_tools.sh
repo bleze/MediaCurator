@@ -19,7 +19,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # Pinned versions - keep in sync with setup_tools.ps1.
 # mkvtoolnix is not pinned here: it comes from Homebrew (macOS) or apt (Linux),
 # which install whatever version they currently carry.
-DOVI_TOOL_VERSION="2.3.4"
+DOVI_TOOL_VERSION="2.3.5"
 
 # ffprobe 9.1 on every platform.
 #   Linux: LGPL static build from FFmpeg-Builds (moved from BtbN/FFmpeg-Builds

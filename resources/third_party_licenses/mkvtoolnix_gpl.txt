@@ -1,6 +1,6 @@
 MKVToolNix (mkvmerge)
 =====================
-Version bundled: 102.0 (Windows)
+Version bundled: 104.0 (Windows)
 Source:          https://mkvtoolnix.download/
 Upstream source: https://gitlab.com/mbunkus/mkvtoolnix
 
