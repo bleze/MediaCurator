@@ -7,6 +7,7 @@ before tagging `hotdamn-vX.Y.Z` (the release build fails without it).
 
 - **Support Hot DAMN.** **Help → Donate** shows how to say thanks, by PayPal or Lightning.
 - **Security updates.** Now built on Qt 6.12.1, which includes the security fixes Qt has made since 6.8.3.
+- **More reliable update checks.** They no longer fail when other apps on the same network have used up GitHub's hourly limit, and an error now says whether GitHub couldn't be reached or returned an error.
 
 ## 0.2.0
 

@@ -5,16 +5,18 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QVersionNumber>
+
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -24,30 +26,43 @@
 namespace Mc {
 
 namespace {
-// Newest first. 100 is the API's maximum page size; MediaCurator would need
-// that many releases after the last Hot DAMN one for it to fall off the page.
-constexpr const char* kReleasesUrl  = "https://api.github.com/repos/bleze/MediaCurator/releases?per_page=100";
+constexpr const char* kRepoUrl      = "https://github.com/bleze/MediaCurator";
+constexpr const char* kNotesApiUrl  = "https://api.github.com/repos/bleze/MediaCurator/releases/tags/";
 constexpr const char* kTagPrefix    = "hotdamn-v";
 constexpr const char* kKeySkip      = "update/skipVersion";
 constexpr const char* kKeyLastCheck = "update/lastAutomaticCheck";
 constexpr qint64      kAutomaticCheckIntervalSecs = 24 * 60 * 60;
+constexpr int         kTimeoutMs      = 20000;
+constexpr int         kNotesTimeoutMs = 8000;
 
 QByteArray userAgent()
 {
 	return "HotDamn/" + QCoreApplication::applicationVersion().toLatin1();
 }
 
-// The workflow attaches exactly one installer, HotDamn-Setup-<version>.exe.
-QString findInstallerUrl(const QJsonObject& release)
+QNetworkRequest makeRequest(const QString& url, int timeoutMs)
 {
-	for (const QJsonValue& v : release.value(QStringLiteral("assets")).toArray()) {
-		const QJsonObject asset = v.toObject();
-		const QString name = asset.value(QStringLiteral("name")).toString();
-		if (name.startsWith(QStringLiteral("HotDamn-Setup-"), Qt::CaseInsensitive)
-		    && name.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive))
-			return asset.value(QStringLiteral("browser_download_url")).toString();
-	}
-	return {};
+	QNetworkRequest req{ QUrl(url) };
+	req.setHeader(QNetworkRequest::UserAgentHeader, userAgent());
+	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+	req.setTransferTimeout(timeoutMs);
+	return req;
+}
+
+// The file the workflow attaches to a release.
+QString installerUrlFor(const QString& version)
+{
+	return QStringLiteral("%1/releases/download/%2%3/HotDamn-Setup-%3.exe")
+	    .arg(QLatin1String(kRepoUrl), QLatin1String(kTagPrefix), version);
+}
+
+// GitHub answering with an error is not the same as GitHub being out of reach.
+QString describeError(const QNetworkReply* reply)
+{
+	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	if (status >= 400)
+		return McHotDamnUpdater::tr("GitHub returned an error (HTTP %1). Please try again later.").arg(status);
+	return McHotDamnUpdater::tr("Couldn't reach GitHub (%1).").arg(reply->errorString());
 }
 } // namespace
 
@@ -77,11 +92,9 @@ void McHotDamnUpdater::check(bool silent)
 	}
 
 	m_busy = true;
-	QNetworkRequest req{ QUrl(QString::fromLatin1(kReleasesUrl)) };
-	req.setHeader(QNetworkRequest::UserAgentHeader, userAgent());
-	req.setRawHeader("Accept", "application/vnd.github+json");
-	req.setTransferTimeout(20000);
-	QNetworkReply* reply = m_nam->get(req);
+	// What "git ls-remote" reads: every tag in the repository, in one small reply.
+	QNetworkReply* reply = m_nam->get(makeRequest(
+		QLatin1String(kRepoUrl) + QStringLiteral(".git/info/refs?service=git-upload-pack"), kTimeoutMs));
 	connect(reply, &QNetworkReply::finished, this, [this, reply, silent]() { onCheckFinished(reply, silent); });
 }
 
@@ -90,44 +103,82 @@ void McHotDamnUpdater::onCheckFinished(QNetworkReply* reply, bool silent)
 	m_busy = false;
 	reply->deleteLater();
 	if (reply->error() != QNetworkReply::NoError) {
-		emit checkFailed(reply->errorString(), silent);
+		emit checkFailed(describeError(reply), silent);
 		return;
 	}
 
-	const QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
-	if (!doc.isArray()) {
-		emit checkFailed(tr("Unexpected response from GitHub."), silent);
-		return;
-	}
-
-	// Newest Hot DAMN release by version, skipping drafts and pre-releases
-	// (unlike /releases/latest, the list includes pre-releases).
-	QJsonObject newest;
-	QVersionNumber newestVersion;
-	for (const QJsonValue& v : doc.array()) {
-		const QJsonObject release = v.toObject();
-		const QString tag = release.value(QStringLiteral("tag_name")).toString();
-		if (!tag.startsWith(QLatin1String(kTagPrefix)) || release.value(QStringLiteral("draft")).toBool()
-		    || release.value(QStringLiteral("prerelease")).toBool())
-			continue;
-		const QVersionNumber version = QVersionNumber::fromString(tag.mid(int(qstrlen(kTagPrefix))));
-		if (!version.isNull() && version > newestVersion) {
-			newestVersion = version;
-			newest        = release;
-		}
-	}
-
+	// Only a plain X.Y.Z counts: it becomes part of a URL and a file name.
+	static const QRegularExpression re(
+		QStringLiteral("refs/tags/%1([0-9]+(?:\\.[0-9]+){1,3})$").arg(QLatin1String(kTagPrefix)),
+		QRegularExpression::MultilineOption);
 	const QVersionNumber current = QVersionNumber::fromString(QCoreApplication::applicationVersion());
-	if (newestVersion.isNull() || newestVersion <= current) {
+	bool anyRelease = false;
+	QStringList newer;
+	auto matches = re.globalMatch(QString::fromLatin1(reply->readAll()));
+	while (matches.hasNext()) {
+		const QString version = matches.next().captured(1);
+		anyRelease = true;
+		if (QVersionNumber::fromString(version) > current)
+			newer << version;
+	}
+	if (!anyRelease) {
+		emit checkFailed(tr("No published release was found on GitHub."), silent);
+		return;
+	}
+	std::sort(newer.begin(), newer.end(), [](const QString& a, const QString& b) {
+		return QVersionNumber::fromString(a) > QVersionNumber::fromString(b);
+	});
+
+	m_busy = true;
+	offerNewestPublished(newer, silent);
+}
+
+void McHotDamnUpdater::offerNewestPublished(QStringList versions, bool silent)
+{
+	if (versions.isEmpty()) {
+		m_busy = false;
 		emit upToDate(silent);
 		return;
 	}
+	const QString version = versions.takeFirst();
+	if (silent && QSettings().value(kKeySkip).toString() == version) {
+		m_busy = false;
+		return;
+	}
 
-	const QString version = newestVersion.toString();
-	if (silent && QSettings().value(kKeySkip).toString() == version) return;
+	// A tag exists some minutes before its release does, and for good if the
+	// build failed. Only a version whose installer can be downloaded counts.
+	QNetworkReply* reply = m_nam->head(makeRequest(installerUrlFor(version), kTimeoutMs));
+	connect(reply, &QNetworkReply::finished, this, [this, reply, version, versions, silent]() {
+		reply->deleteLater();
+		if (reply->error() == QNetworkReply::NoError) {
+			fetchNotes(version, silent);
+		} else if (reply->error() == QNetworkReply::ContentNotFoundError) {
+			offerNewestPublished(versions, silent);
+		} else {
+			m_busy = false;
+			emit checkFailed(describeError(reply), silent);
+		}
+	});
+}
 
-	emit updateAvailable(version, newest.value(QStringLiteral("html_url")).toString(),
-	                     newest.value(QStringLiteral("body")).toString(), findInstallerUrl(newest), silent);
+void McHotDamnUpdater::fetchNotes(const QString& version, bool silent)
+{
+	// The one use of the rate-limited API. The notes are optional: any failure
+	// just leaves them out.
+	const QString tag = QLatin1String(kTagPrefix) + version;
+	QNetworkRequest req = makeRequest(QLatin1String(kNotesApiUrl) + tag, kNotesTimeoutMs);
+	req.setRawHeader("Accept", "application/vnd.github+json");
+	QNetworkReply* reply = m_nam->get(req);
+	connect(reply, &QNetworkReply::finished, this, [this, reply, version, tag, silent]() {
+		m_busy = false;
+		reply->deleteLater();
+		QString notes;
+		if (reply->error() == QNetworkReply::NoError)
+			notes = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("body")).toString();
+		emit updateAvailable(version, QLatin1String(kRepoUrl) + QStringLiteral("/releases/tag/") + tag, notes,
+		                     installerUrlFor(version), silent);
+	});
 }
 
 void McHotDamnUpdater::skipVersion(const QString& version)
@@ -150,7 +201,7 @@ void McHotDamnUpdater::download(const QString& installerUrl)
 		reply->deleteLater();
 		if (reply->error() != QNetworkReply::NoError) {
 			if (reply->error() != QNetworkReply::OperationCanceledError)
-				emit downloadFailed(reply->errorString());
+				emit downloadFailed(describeError(reply));
 			return;
 		}
 

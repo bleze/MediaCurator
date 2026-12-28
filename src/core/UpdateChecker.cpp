@@ -6,12 +6,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QVersionNumber>
@@ -24,7 +24,19 @@
 namespace Mc {
 
 namespace {
-constexpr const char* kApiUrl = "https://api.github.com/repos/bleze/MediaCurator/releases/latest";
+constexpr const char* kRepoUrl     = "https://github.com/bleze/MediaCurator";
+constexpr const char* kNotesApiUrl = "https://api.github.com/repos/bleze/MediaCurator/releases/tags/";
+constexpr int         kTimeoutMs      = 20000;
+constexpr int         kNotesTimeoutMs = 8000;
+
+QNetworkRequest makeRequest(const QString& url, int timeoutMs)
+{
+	QNetworkRequest req{ QUrl(url) };
+	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MediaCurator"));
+	req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+	req.setTransferTimeout(timeoutMs);
+	return req;
+}
 
 // Temporary instrumentation for the "auto-update finish-page Run checkbox
 // doesn't restart the app" regression (2026-07-23) — see the matching helper
@@ -42,26 +54,21 @@ void logRestartDebug(const QString& line)
 	}
 }
 
-QVersionNumber parseTag(const QString& tagName)
+// The release tag at the end of a .../releases/tag/<tag> URL. Empty unless it is
+// a plain vX.Y.Z: it goes on to become part of a URL and a file name.
+QString releaseTagFromUrl(const QUrl& url)
 {
-	QString t = tagName;
-	if (t.startsWith(QLatin1Char('v'), Qt::CaseInsensitive))
-		t.remove(0, 1);
-	return QVersionNumber::fromString(t);
+	static const QRegularExpression re(QStringLiteral("/releases/tag/(v[0-9]+(?:\\.[0-9]+){1,3})$"));
+	return re.match(url.path()).captured(1);
 }
 
-// The Windows CI job packages exactly one NSIS installer per release
-// (MediaCurator-<version>-win64.exe) — pick the first .exe asset.
-QString findInstallerUrl(const QJsonObject& release)
+// GitHub answering with an error is not the same as GitHub being out of reach.
+QString describeError(const QNetworkReply* reply)
 {
-	const QJsonArray assets = release.value(QStringLiteral("assets")).toArray();
-	for (const QJsonValue& v : assets) {
-		const QJsonObject asset = v.toObject();
-		const QString name = asset.value(QStringLiteral("name")).toString();
-		if (name.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive))
-			return asset.value(QStringLiteral("browser_download_url")).toString();
-	}
-	return {};
+	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+	if (status >= 400)
+		return UpdateChecker::tr("GitHub returned an error (HTTP %1). Please try again later.").arg(status);
+	return UpdateChecker::tr("Couldn't reach GitHub (%1).").arg(reply->errorString());
 }
 } // namespace
 
@@ -83,11 +90,7 @@ void UpdateChecker::check(bool silent)
 		return;
 
 	m_busy = true;
-	QNetworkRequest req{QUrl(QString::fromLatin1(kApiUrl))};
-	req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("MediaCurator"));
-	req.setRawHeader("Accept", "application/vnd.github+json");
-
-	QNetworkReply* reply = m_nam->get(req);
+	QNetworkReply* reply = m_nam->head(makeRequest(QLatin1String(kRepoUrl) + QStringLiteral("/releases/latest"), kTimeoutMs));
 	connect(reply, &QNetworkReply::finished, this, [this, reply, silent] {
 		onReplyFinished(reply, silent);
 	});
@@ -99,18 +102,18 @@ void UpdateChecker::onReplyFinished(QNetworkReply* reply, bool silent)
 	reply->deleteLater();
 
 	if (reply->error() != QNetworkReply::NoError) {
-		emit checkFailed(reply->errorString(), silent);
+		emit checkFailed(describeError(reply), silent);
 		return;
 	}
 
-	const QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
-	const QString tagName = obj.value(QStringLiteral("tag_name")).toString();
+	// The URL all redirects ended at, so a renamed repository still works.
+	const QString tagName = releaseTagFromUrl(reply->url());
 	if (tagName.isEmpty()) {
-		emit checkFailed(tr("Unexpected response from GitHub"), silent);
+		emit checkFailed(tr("No published release was found on GitHub."), silent);
 		return;
 	}
 
-	const QVersionNumber latest  = parseTag(tagName);
+	const QVersionNumber latest  = QVersionNumber::fromString(tagName.mid(1));
 	const QVersionNumber current = QVersionNumber::fromString(QCoreApplication::applicationVersion());
 
 	if (QVersionNumber::compare(latest, current) <= 0) {
@@ -124,11 +127,40 @@ void UpdateChecker::onReplyFinished(QNetworkReply* reply, bool silent)
 			return;
 	}
 
-	emit updateAvailable(tagName,
-	                      obj.value(QStringLiteral("html_url")).toString(),
-	                      obj.value(QStringLiteral("body")).toString(),
-	                      findInstallerUrl(obj),
-	                      silent);
+	m_busy = true;
+	findInstaller(tagName, silent);
+}
+
+void UpdateChecker::findInstaller(const QString& tagName, bool silent)
+{
+	// The name CPack gives the Windows installer (cmake/Packaging.cmake).
+	const QString installerUrl = QStringLiteral("%1/releases/download/%2/MediaCurator-%3-win64.exe")
+	                                 .arg(QLatin1String(kRepoUrl), tagName, tagName.mid(1));
+	QNetworkReply* reply = m_nam->head(makeRequest(installerUrl, kTimeoutMs));
+	connect(reply, &QNetworkReply::finished, this, [this, reply, tagName, installerUrl, silent] {
+		reply->deleteLater();
+		// Without the file the update is still announced, just not installable
+		// from here.
+		fetchNotes(tagName, reply->error() == QNetworkReply::NoError ? installerUrl : QString(), silent);
+	});
+}
+
+void UpdateChecker::fetchNotes(const QString& tagName, const QString& installerUrl, bool silent)
+{
+	// The one use of the rate-limited API. The notes are optional: any failure
+	// just leaves them out.
+	QNetworkRequest req = makeRequest(QLatin1String(kNotesApiUrl) + tagName, kNotesTimeoutMs);
+	req.setRawHeader("Accept", "application/vnd.github+json");
+	QNetworkReply* reply = m_nam->get(req);
+	connect(reply, &QNetworkReply::finished, this, [this, reply, tagName, installerUrl, silent] {
+		m_busy = false;
+		reply->deleteLater();
+		QString notes;
+		if (reply->error() == QNetworkReply::NoError)
+			notes = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("body")).toString();
+		emit updateAvailable(tagName, QLatin1String(kRepoUrl) + QStringLiteral("/releases/tag/") + tagName,
+		                     notes, installerUrl, silent);
+	});
 }
 
 void UpdateChecker::skipVersion(const QString& tagName)
@@ -156,7 +188,7 @@ void UpdateChecker::downloadAndInstall(const QString& installerUrl)
 
 		if (reply->error() != QNetworkReply::NoError) {
 			if (reply->error() != QNetworkReply::OperationCanceledError)
-				emit downloadFailed(reply->errorString());
+				emit downloadFailed(describeError(reply));
 			return;
 		}
 

@@ -10,9 +10,13 @@ namespace Mc {
 /**
  * UpdateChecker — checks GitHub Releases for a newer published version.
  *
- * Hits the unauthenticated GitHub REST API once per call:
- *   GET https://api.github.com/repos/bleze/MediaCurator/releases/latest
- * (drafts and pre-releases are never returned by this endpoint)
+ * Reads the version from where this ordinary web page redirects to:
+ *   HEAD https://github.com/bleze/MediaCurator/releases/latest
+ *     -> .../releases/tag/vX.Y.Z  (never a draft or pre-release)
+ * Not the REST API: without a login that allows 60 calls an hour per IP address,
+ * shared with everything else behind it, so checks failed through no fault of
+ * ours. The API is only asked for the release notes, and the update works
+ * without them.
  *
  * Two call modes:
  *   check(silent=true)   — startup path. Always hits the network, but
@@ -57,7 +61,7 @@ public:
 	bool launchInstaller(const QString& path);
 
 signals:
-	// installerUrl is the matching Windows installer asset's browser_download_url,
+	// installerUrl is the release's Windows installer,
 	// or empty if the release has no such asset (or on non-Windows platforms).
 	void updateAvailable(QString version, QString htmlUrl, QString releaseNotes,
 	                      QString installerUrl, bool silent);
@@ -74,6 +78,8 @@ private:
 	explicit UpdateChecker(QObject* parent = nullptr);
 
 	void onReplyFinished(QNetworkReply* reply, bool silent);
+	void findInstaller(const QString& tagName, bool silent);
+	void fetchNotes(const QString& tagName, const QString& installerUrl, bool silent);
 
 	QNetworkAccessManager* m_nam           = nullptr;
 	QNetworkReply*         m_downloadReply = nullptr;

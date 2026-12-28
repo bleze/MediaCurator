@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -10,8 +11,12 @@ namespace Mc {
 // Checks GitHub for a newer Hot DAMN release and downloads its installer.
 // Modelled on MediaCurator's UpdateChecker (src/core), with one difference:
 // both apps publish to the same repository, and /releases/latest is always
-// MediaCurator's, so this lists the releases and takes the newest one tagged
-// hotdamn-vX.Y.Z.
+// MediaCurator's, so this reads the repository's tag list and takes the newest
+// hotdamn-vX.Y.Z whose installer has been published.
+//
+// Neither step uses GitHub's REST API, which without a login allows 60 calls an
+// hour per IP address, shared with everything else behind it. Only the release
+// notes come from there, and the update works without them.
 //
 // check(silent=true) is the automatic check at startup: at most once a day
 // (Hot DAMN starts for every NFO opened), and quiet about a release the user
@@ -49,6 +54,8 @@ signals:
 private:
 	explicit McHotDamnUpdater(QObject* parent = nullptr);
 	void onCheckFinished(QNetworkReply* reply, bool silent);
+	void offerNewestPublished(QStringList versions, bool silent);
+	void fetchNotes(const QString& version, bool silent);
 
 	QNetworkAccessManager* m_nam           = nullptr;
 	QNetworkReply*         m_downloadReply = nullptr;
