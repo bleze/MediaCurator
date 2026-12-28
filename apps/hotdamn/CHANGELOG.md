@@ -3,6 +3,11 @@
 Each release's notes on GitHub are taken from its section here, so add one
 before tagging `hotdamn-vX.Y.Z` (the release build fails without it).
 
+## 0.3.0
+
+- **Support Hot DAMN.** **Help → Donate** shows how to say thanks, by PayPal or Lightning.
+- **Security updates.** Now built on Qt 6.12.1, which includes the security fixes Qt has made since 6.8.3.
+
 ## 0.2.0
 
 - **Automatic updates.** Hot DAMN checks GitHub for a new version once a day, and on demand under **Help → Check for Updates**. When one is out you can install it with one click (Update Now), open the release page, skip that version, or be reminded later.
