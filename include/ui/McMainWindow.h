@@ -15,6 +15,7 @@
 
 #include <functional>
 
+#include "engine/CopyToFolderWorker.h"
 #include "engine/DownloadClient.h"
 #include "engine/HighscoreClient.h"
 #include "scanner/ScanWorker.h"
@@ -33,7 +34,6 @@ struct ITaskbarList3;
 namespace Mc {
 
 class AnalyzeWorker;
-class CopyToFolderWorker;
 class DeepDvScanWorker;
 class EditionBackfillWorker;
 class DvProfileBackfillWorker;
@@ -122,8 +122,8 @@ private slots:
 	void onAnalyzeJobProposed(qint64 fileId);
 	void onAnalyzeFinished(int analyzed, int created);
 	void onCopyCheckedFilesToFolder();
-	void onCopyProgress(int current, int total, const QString& filename);
-	void onCopyFinished(int copied, int failed);
+	void onCopyProgress(int current, int total, const QString& filename, int filePercent, int permille);
+	void onCopyFinished(int copied, const QStringList& failures, int notCopied);
 	void onAbout();
 	void onDonate();
 	void onSettings();
@@ -196,15 +196,18 @@ private:
 	enum class RemoveFileChoice { Cancelled, RemoveFromLibrary, DeleteFiles, DeleteFolders };
 	RemoveFileChoice showRemoveFileDialog(const QString& title, const QString& body,
 	                                      int fileCount, int folderCount);
-	// Appends "Copy N Checked File(s) to Folder…" to a context menu when at least
-	// one file is checked (see McFileListModel::checkedFileIds) — shared by both
-	// the flat-view and mega-card context menus. No-op (adds nothing) when the
-	// checked set is empty.
+	// Appends "Copy N Checked File(s) to Folder…" (or "Add N … to Copy Queue…" while a
+	// copy is running) to a context menu when at least one file is checked (see
+	// McFileListModel::checkedFileIds) — shared by both the flat-view and mega-card
+	// context menus. No-op (adds nothing) when the checked set is empty.
 	void addCopyToFolderMenuAction(QMenu& menu);
+	// Starts a copy worker on m_copyBacklog and empties it.
+	void startCopyWorker();
 #ifdef Q_OS_WIN
 	void setTaskbarProgress(int value, int total = 100);
 	void clearTaskbarProgress();
 	void minimizeToTray();
+	void updateTrayToolTip();
 	// WM_NCCALCSIZE / WM_NCHITTEST handlers backing the custom titlebar — see
 	// setupTitleBar(). Both called from nativeEvent() with the raw MSG*
 	// (typed void* here so this header doesn't need <windows.h>); return true
@@ -301,6 +304,10 @@ private:
 	AnalyzeWorker*   m_analyzeWorker   = nullptr;
 	QThread*             m_copyThread      = nullptr;
 	CopyToFolderWorker*  m_copyWorker      = nullptr;
+	// Files picked while the previous worker was already winding down; a new worker
+	// takes them over as soon as its thread has exited.
+	QList<CopyToFolderWorker::Item> m_copyBacklog;
+	bool                 m_closeOnCopyFinishPending = false;
 	// Session-only "Copy to Folder" destination hint — deliberately never read from
 	// or written to AppSettings/UserProfile, so it resets on every app restart.
 	QString              m_lastCopyDestDir;

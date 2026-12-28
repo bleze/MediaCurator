@@ -29,7 +29,6 @@
 #include "ui/McTitleBar.h"
 #include "engine/ActionEngine.h"
 #include "engine/AnalyzeWorker.h"
-#include "engine/CopyToFolderWorker.h"
 #include "engine/DeepDvScanWorker.h"
 #include "engine/TrackFlagService.h"
 #include "engine/DownloadClientRegistry.h"
@@ -132,6 +131,8 @@
 #include <QStandardPaths>
 #include <QSvgRenderer>
 #include <QSystemTrayIcon>
+#include <algorithm>
+#include <utility>
 #include <QtConcurrent>
 
 namespace {
@@ -960,7 +961,8 @@ void McMainWindow::addCopyToFolderMenuAction(QMenu& menu)
 
 	menu.addSeparator();
 	auto* copyAction = menu.addAction(svgIcon(":/icons/folder_open.svg"),
-	                                   tr("&Copy %1 Checked File(s) to Folder…").arg(n));
+	                                   m_copyThread ? tr("Add %1 Checked File(s) to &Copy Queue…").arg(n)
+	                                                : tr("&Copy %1 Checked File(s) to Folder…").arg(n));
 	connect(copyAction, &QAction::triggered, this, &McMainWindow::onCopyCheckedFilesToFolder);
 }
 
@@ -2872,7 +2874,13 @@ void McMainWindow::minimizeToTray()
 	}
 	if (!m_trayIcon) {
 		m_trayIcon = new QSystemTrayIcon(windowIcon(), this);
-		m_trayIcon->setToolTip(tr("MediaCurator"));
+
+		// Polled rather than hooked into every status update, so jobs, scans,
+		// analyze and copies are all covered. Owned by the icon, so it only
+		// runs while the app is in the tray.
+		auto* toolTipTimer = new QTimer(m_trayIcon);
+		connect(toolTipTimer, &QTimer::timeout, this, &McMainWindow::updateTrayToolTip);
+		toolTipTimer->start(1000);
 
 		auto* menu = new QMenu(this);
 		connect(menu->addAction(tr("Show MediaCurator")), &QAction::triggered,
@@ -2888,8 +2896,53 @@ void McMainWindow::minimizeToTray()
 				restoreFromTray();
 		});
 	}
+	updateTrayToolTip();
 	m_trayIcon->show();
 	hide();   // not close() — must not go through closeEvent()
+}
+
+void McMainWindow::updateTrayToolTip()
+{
+	if (!m_trayIcon)
+		return;
+
+	// Windows cuts tray tooltips off at 127 characters, so titles are shortened
+	// to fit and the percentage goes in front of them.
+	constexpr int kMaxLength = 127;
+	constexpr int kMaxJobLines = 3;
+	const auto elided = [](const QString& text, int maxLength) {
+		return text.size() <= maxLength ? text : text.left(maxLength - 1).trimmed() + QChar(0x2026);
+	};
+
+	QString tip = tr("MediaCurator");
+	if (m_runningJobNames.isEmpty()) {
+		// Scan/analyze/copy progress, or the outcome of the last operation.
+		tip += QLatin1Char('\n');
+		tip += elided(m_statusLabel->text(), kMaxLength - static_cast<int>(tip.size()));
+	} else {
+		QList<qint64> jobIds = m_runningJobNames.keys();
+		std::sort(jobIds.begin(), jobIds.end());   // stable line order between updates
+
+		QStringList details;
+		if (jobIds.size() > 1)
+			details << tr("%1 running").arg(jobIds.size());
+		if (const int queued = DatabaseManager::instance().queuedJobCount(); queued > 0)
+			details << tr("%1 queued").arg(queued);
+		if (!details.isEmpty())
+			tip += QStringLiteral(" — ") + details.join(QStringLiteral(", "));
+
+		const int lines      = qMin(static_cast<int>(jobIds.size()), kMaxJobLines);
+		const int lineLength = (kMaxLength - static_cast<int>(tip.size())) / lines - 1;   // -1: newline
+		for (int i = 0; i < lines; ++i) {
+			const int pct = m_runningJobProgress.value(jobIds[i], 0);
+			const QString prefix = pct >= 100 ? tr("Finishing: ") : tr("%1%: ").arg(pct);
+			tip += QLatin1Char('\n') + prefix
+			       + elided(m_runningJobNames.value(jobIds[i]), lineLength - static_cast<int>(prefix.size()));
+		}
+	}
+
+	if (tip != m_trayIcon->toolTip())
+		m_trayIcon->setToolTip(tip);
 }
 #endif
 
@@ -3371,6 +3424,7 @@ void McMainWindow::setupStatusBar()
 	statusBar()->addPermanentWidget(m_copyProgressBar);
 
 	m_btnCancelCopy = new QPushButton(tr("Cancel Copy"), this);
+	m_btnCancelCopy->setToolTip(tr("Stops the current file, removes its partial copy, and clears the copy queue."));
 	m_btnCancelCopy->setVisible(false);
 	connect(m_btnCancelCopy, &QPushButton::clicked, this, [this] {
 		if (m_copyWorker) m_copyWorker->cancel();
@@ -3481,13 +3535,12 @@ void McMainWindow::closeEvent(QCloseEvent* event)
 	}
 
 	if (m_copyThread && m_copyThread->isRunning()) {
-		// Same "stop after current file" guarantee as the JobQueue "Quit After"
-		// path above — QFile::copy() can't be safely interrupted mid-file without
-		// risking a truncated file at the destination, so cancel() only stops the
-		// loop from starting the *next* file (same between-files-only cancellation
-		// AnalyzeWorker/ScanWorker use), and the close itself is deferred until
-		// the current file actually finishes copying and the thread exits.
-		if (m_copyWorker) m_copyWorker->cancel();
+		// Same "finish the current one" guarantee as the JobQueue "Quit After" path
+		// above: the file being copied completes, the rest of the queue is dropped,
+		// and the close is deferred until the thread exits. Cancel Copy still works
+		// meanwhile, for quitting right away.
+		m_closeOnCopyFinishPending = true;
+		if (m_copyWorker) m_copyWorker->stopAfterCurrent();
 		connect(m_copyThread, &QThread::finished, this, &McMainWindow::close,
 		        static_cast<Qt::ConnectionType>(Qt::SingleShotConnection | Qt::UniqueConnection));
 		logRestartDebug(QStringLiteral("closeEvent: copy in progress -> deferring close until current file finishes"));
@@ -4729,7 +4782,7 @@ void McMainWindow::onAnalyzeFinished(int /*analyzed*/, int created)
 
 void McMainWindow::onCopyCheckedFilesToFolder()
 {
-	if (m_copyThread) return;   // already running
+	if (m_closeOnCopyFinishPending) return;   // the app is quitting
 
 	const QList<qint64> ids = m_listModel->checkedFileIds();
 	if (ids.isEmpty()) return;
@@ -4746,11 +4799,24 @@ void McMainWindow::onCopyCheckedFilesToFolder()
 	if (dir.isEmpty()) return;   // cancelled — leave the checkboxes as-is
 	m_lastCopyDestDir = dir;
 
-	// Deselect immediately on confirm, not on completion — the copy itself keeps
-	// running in the background regardless.
+	// Deselect as soon as the files are queued, so the next selection starts empty
+	// and nothing gets queued twice.
 	m_listModel->clearChecked();
 
-	m_copyProgressBar->setMaximum(files.size());
+	QList<CopyToFolderWorker::Item> items;
+	for (const FileRecord& f : files)
+		items << CopyToFolderWorker::Item{f.path, dir, f.sizeBytes};
+
+	if (m_copyWorker && m_copyWorker->enqueue(items)) return;
+	m_copyBacklog << items;
+	// Otherwise the old worker is winding down, and its QThread::finished handler
+	// starts the next one.
+	if (!m_copyThread) startCopyWorker();
+}
+
+void McMainWindow::startCopyWorker()
+{
+	m_copyProgressBar->setMaximum(1000);
 	m_copyProgressBar->setValue(0);
 	m_copyProgressBar->setVisible(true);
 	m_btnCancelCopy->setEnabled(true);
@@ -4758,7 +4824,7 @@ void McMainWindow::onCopyCheckedFilesToFolder()
 	m_btnCancelCopy->setVisible(true);
 
 	m_copyThread = new QThread(this);
-	m_copyWorker = new CopyToFolderWorker(files, dir);
+	m_copyWorker = new CopyToFolderWorker(std::exchange(m_copyBacklog, {}));
 	m_copyWorker->moveToThread(m_copyThread);
 
 	connect(m_copyThread, &QThread::started, m_copyWorker, &CopyToFolderWorker::run);
@@ -4772,6 +4838,11 @@ void McMainWindow::onCopyCheckedFilesToFolder()
 		}
 		m_copyThread->deleteLater();
 		m_copyThread = nullptr;
+		if (m_closeOnCopyFinishPending)
+			m_copyBacklog.clear();
+		else if (!m_copyBacklog.isEmpty())
+			startCopyWorker();
+		m_closeOnCopyFinishPending = false;
 	});
 
 	connect(m_copyWorker, &CopyToFolderWorker::progress, this, &McMainWindow::onCopyProgress);
@@ -4780,20 +4851,41 @@ void McMainWindow::onCopyCheckedFilesToFolder()
 	m_copyThread->start();
 }
 
-void McMainWindow::onCopyProgress(int current, int total, const QString& filename)
+void McMainWindow::onCopyProgress(int current, int total, const QString& filename, int filePercent, int permille)
 {
-	m_copyProgressBar->setValue(current);
-	m_statusLabel->setText(tr("Copying %1/%2: %3").arg(current).arg(total).arg(filename));
+	m_copyProgressBar->setValue(permille);
+	m_statusLabel->setText(tr("Copying %1/%2 (%3%): %4")
+	    .arg(QString::number(current), QString::number(total), QString::number(filePercent), filename));
 }
 
-void McMainWindow::onCopyFinished(int copied, int failed)
+void McMainWindow::onCopyFinished(int copied, const QStringList& failures, int notCopied)
 {
 	// m_copyWorker is intentionally not nulled here — QThread::finished owns cleanup.
 	m_copyProgressBar->setVisible(false);
 	m_btnCancelCopy->setVisible(false);
-	m_statusLabel->setText(failed > 0
-	    ? tr("Copied %1 file(s) to folder — %2 failed").arg(copied).arg(failed)
-	    : tr("Copied %1 file(s) to folder").arg(copied));
+
+	QString status = tr("Copied %1 file(s) to folder").arg(copied);
+	if (!failures.isEmpty()) status += tr(" — %1 failed").arg(failures.size());
+	if (notCopied > 0)       status += tr(" — %1 cancelled").arg(notCopied);
+	m_statusLabel->setText(status);
+
+	if (failures.isEmpty() || m_closeOnCopyFinishPending) return;
+
+	// Non-modal: the copy runs in the background, so its report must not interrupt.
+	constexpr int kMaxListed = 10;
+	QString details = failures.mid(0, kMaxListed).join(QLatin1Char('\n'));
+	if (failures.size() > kMaxListed)
+		details += tr("\n…and %1 more").arg(failures.size() - kMaxListed);
+	auto* box = new QMessageBox(QMessageBox::Warning, tr("Copy to Folder"),
+	                            tr("%1 file(s) could not be copied.").arg(failures.size()),
+	                            QMessageBox::Ok, this);
+	box->setTextFormat(Qt::PlainText);
+	box->setInformativeText(details);
+	if (failures.size() > kMaxListed)
+		box->setDetailedText(failures.join(QLatin1Char('\n')));
+	box->setAttribute(Qt::WA_DeleteOnClose);
+	box->setWindowModality(Qt::NonModal);
+	box->show();
 }
 
 void McMainWindow::onSimulate()

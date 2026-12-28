@@ -201,6 +201,14 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` deferred
 - [x] `[P3]` **Startup disk access before the window existed never lit the indicator** — Fixed 2026-12-07: indicator prefers this run's `DriveActivityMonitor::current()` over the persisted previous-session state.
 - [x] `[P2]` **Poster retry re-listed the movie folder for files with no IMDb id, waking the NAS** — Fixed 2026-12-07: `PosterManager::bestTitleAndYear()` only lists the folder on a file's first lookup (no PosterRecord yet: a scan just found it, the drive is awake, and the DB may not hold its siblings yet); retries count the folder's videos via new `DatabaseManager::fileCountInFolder()`. The Edit Movie Metadata dialog's title pre-fill (`smartSuggestedTitle`) uses the DB count too. — every `no_poster` retry (each launch after the cooldown, up to the attempt cap) ran `entryList` on the movie folder, contradicting the "never re-lists the folder again" design in `processFile`.
 
+### 2026-12-15 — tray tooltip
+
+- [x] `[P3]` **Tray tooltip shows progress** — Done 2026-12-15: percentage + title per running job and the queued count, or the status bar text (scan/analyze/copy) when no job runs; refreshed every second while in the tray (`McMainWindow::updateTrayToolTip()`). — it only showed the app name.
+
+### 2026-12-28 — copy queue
+
+- [x] `[P2]` **Copy to Folder is a queue** — Done 2026-12-28: files can be added while a copy runs (each batch with its own folder), progress is by bytes, Cancel aborts mid-file and removes the partial copy, and failures are listed with reasons (`CopyToFolderWorker`). — choosing Copy during a running copy silently did nothing.
+
 ---
 
 ## Done ✅

@@ -94,6 +94,8 @@ A summary — see the [feature reference](docs/FEATURES.md) for the full detail 
 - **Automatic updates** — Checks GitHub for new releases and installs them with one click.
 - **Money Saved estimate** — Puts a dollar value on your reclaimed space, based on live average HDD pricing.
 - **Leaderboard** *(opt-in)* — Compare total space reclaimed with other users.
+- **Copy to folder** — Check the movies you want and copy them in the background; add more to the queue while it runs.
+- **Minimize to tray** *(Windows)* — Keeps working out of the way; hover the tray icon to see how far it is.
 - **Dark mode** — Follows the system colour scheme.
 
 ## Hot DAMN NFO Viewer

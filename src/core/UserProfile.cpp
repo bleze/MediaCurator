@@ -4,10 +4,65 @@
 
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <algorithm>
 
 namespace Mc {
 
 static const char* PREF_KEY = "user_profile_json";   // legacy DB key — read once for migration
+
+static QStringList splitEditionVariants(const QString& entry)
+{
+	QStringList variants = entry.split(QLatin1Char('|'), Qt::SkipEmptyParts);
+	for (QString& v : variants) v = v.trimmed();
+	variants.removeAll(QString());
+	return variants;
+}
+
+static bool editionVariantIn(const QString& variant, const QStringList& entries)
+{
+	for (const QString& e : entries) {
+		if (splitEditionVariants(e).contains(variant, Qt::CaseInsensitive))
+			return true;
+	}
+	return false;
+}
+
+// A saved token list fully replaces defaultEditionTokens(), so without this a
+// default added in a later release (a new cut, or a new spelling of an existing
+// one) never reaches a profile saved before it. knownDefaults is the default list
+// the saved profile was last written against: only default variants absent from
+// it are "new" and merged in, so anything the user deliberately removed stays gone.
+// A new spelling joins whichever saved entry already shares a spelling with its
+// default entry; a wholly new default entry is appended. A new spelling whose
+// whole entry the user deleted is skipped.
+static QStringList mergeNewEditionDefaults(QStringList saved, const QStringList& knownDefaults)
+{
+	for (const QString& defEntry : UserProfile::defaultEditionTokens()) {
+		const QStringList defVariants = splitEditionVariants(defEntry);
+		QStringList newVariants;
+		for (const QString& v : defVariants) {
+			if (!editionVariantIn(v, knownDefaults) && !editionVariantIn(v, saved))
+				newVariants << v;
+		}
+		if (newVariants.isEmpty()) continue;
+
+		if (newVariants.size() == defVariants.size()) {
+			saved << defEntry;
+			continue;
+		}
+		for (QString& entry : saved) {
+			const QStringList savedVariants = splitEditionVariants(entry);
+			const bool sameCut = std::any_of(defVariants.begin(), defVariants.end(), [&](const QString& v) {
+				return savedVariants.contains(v, Qt::CaseInsensitive);
+			});
+			if (sameCut) {
+				entry = (savedVariants + newVariants).join(QLatin1Char('|'));
+				break;
+			}
+		}
+	}
+	return saved;
+}
 
 UserProfile::UserProfile(QObject* parent)
 	: QObject(parent)
@@ -401,6 +456,7 @@ QJsonObject UserProfile::toJson() const
 	o["auto_download_subtitles"]         = m_autoDownloadSubtitles;
 	o["detect_sidecar_subtitle_language"] = m_detectSidecarSubtitleLanguage;
 	o["edition_tokens_v2"]               = QJsonArray::fromStringList(m_editionTokens);
+	o["edition_tokens_known_defaults"]   = QJsonArray::fromStringList(defaultEditionTokens());
 	o["compute_subtitle_moviehash"]      = m_computeSubtitleMovieHash;
 	o["subtitle_retry_cooldown_days"]    = m_subtitleRetryCooldownDays;
 	return o;
@@ -460,7 +516,16 @@ bool UserProfile::fromJson(const QJsonObject& json)
 		QStringList tokens;
 		for (const auto& v : json["edition_tokens_v2"].toArray())
 			tokens << v.toString();
-		m_editionTokens = tokens;
+		// Profiles saved before known-defaults tracking have no record of which
+		// defaults they were built from; their own list is the best stand-in (it
+		// started as the defaults of its day), so every later default merges in once.
+		QStringList knownDefaults = tokens;
+		if (json.contains("edition_tokens_known_defaults")) {
+			knownDefaults.clear();
+			for (const auto& v : json["edition_tokens_known_defaults"].toArray())
+				knownDefaults << v.toString();
+		}
+		m_editionTokens = mergeNewEditionDefaults(tokens, knownDefaults);
 	}
 
 	if (json.contains("audio_format_order")) {

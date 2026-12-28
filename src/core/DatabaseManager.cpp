@@ -530,7 +530,7 @@ bool DatabaseManager::initSchema()
 	// logic instead of leaving their stale label in place forever. Same pattern as
 	// poster_scan_version above — bump kEditionDetectorVersion on the next such change.
 	{
-		static constexpr const char* kEditionDetectorVersion = "9"; // "9": default tokens gained German/Legacy Cut and "Alternative Cut" spelling
+		static constexpr const char* kEditionDetectorVersion = "10"; // "10": saved profiles now merge in new default tokens ("9"'s additions never reached them)
 		QSqlQuery pv(connection());
 		pv.exec("SELECT value FROM preferences WHERE key='edition_detector_version'");
 		const QString currentVersion = pv.next() ? pv.value(0).toString() : QString();
