@@ -14,12 +14,14 @@ on:
     paths:
       - 'apps/hotdamn/**'
       - 'libs/nfoview/**'
+      - 'libs/donate/**'
       - '.github/workflows/hotdamn.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'apps/hotdamn/**'
       - 'libs/nfoview/**'
+      - 'libs/donate/**'
       - '.github/workflows/hotdamn.yml'
   workflow_dispatch:
 
@@ -39,11 +41,15 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
-        version: '6.8.3'
+        version: '6.12.1'
         host: 'windows'
         target: 'desktop'
         arch: 'win64_msvc2022_64'
         cache: true
+        # Released aqtinstall (3.3.0) can't find Qt 6.12 for Windows. The fix
+        # (miurahr/aqtinstall#1048) is merged but unreleased, so pin that
+        # commit; drop this once a newer aqtinstall is on PyPI.
+        aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
 
     - name: Set up MSVC (x64)
       uses: ilammy/msvc-dev-cmd@v1

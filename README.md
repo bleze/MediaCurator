@@ -120,7 +120,7 @@ MediaCurator's own NFO dialog uses the same engine (`libs/nfoview`), so both ren
 Hot DAMN lives in `apps/hotdamn` as its own CMake project with its own version and installer, and needs only Qt — none of MediaCurator's external tools. To build it:
 
 ```powershell
-cmake -S apps/hotdamn -B apps/hotdamn/build -DQt6_DIR="<path>/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6"
+cmake -S apps/hotdamn -B apps/hotdamn/build -DQt6_DIR="<path>/Qt/6.12.1/msvc2022_64/lib/cmake/Qt6"
 cmake --build apps/hotdamn/build --config Release
 cpack --config apps/hotdamn/build/CPackConfig.cmake -C Release   # NSIS installer
 ```
@@ -147,12 +147,12 @@ Optional API keys, both free — the app works without them:
 | Platform | Status |
 |----------|--------|
 | Windows 10 / 11 | Primary — fully tested |
-| macOS 12+ | Builds and runs; less tested |
+| macOS 14.4+ | Builds and runs; less tested |
 | Linux (x64) | Builds and runs; less tested |
 
 ## Building from Source
 
-MediaCurator is written in C++20 with Qt 6.8+. There is no external package manager — dependencies are vendored under `third_party/`.
+MediaCurator is written in C++20 with Qt 6.12+. There is no external package manager — dependencies are vendored under `third_party/`.
 
 ```powershell
 # Windows

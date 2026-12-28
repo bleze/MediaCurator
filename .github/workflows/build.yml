@@ -55,11 +55,15 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
-        version: '6.8.3'
+        version: '6.12.1'
         host: 'windows'
         target: 'desktop'
         arch: 'win64_msvc2022_64'
         cache: true
+        # Released aqtinstall (3.3.0) can't find Qt 6.12 for Windows. The fix
+        # (miurahr/aqtinstall#1048) is merged but unreleased, so pin that
+        # commit; drop this once a newer aqtinstall is on PyPI.
+        aqtsource: 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4'
 
     - name: Verify Qt paths
       run: |
@@ -164,12 +168,7 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
-        # 6.8.3 still unconditionally links QtGui against AGL.framework, which
-        # macOS 26 (Tahoe)'s SDK no longer ships — fixed in 6.8.4, but that's an
-        # LTS patch release only published to Qt's commercial repo. aqtinstall
-        # (open-source) tops out at 6.8.3 for the 6.8 branch, so use 6.9.2+
-        # instead, which carries the same fix and is publicly available.
-        version: '6.9.2'
+        version: '6.12.1'
         host: 'mac'
         target: 'desktop'
         arch: 'clang_64'
@@ -277,7 +276,7 @@ jobs:
     - name: Install Qt
       uses: jurplel/install-qt-action@v4
       with:
-        version: '6.8.3'
+        version: '6.12.1'
         host: 'linux'
         target: 'desktop'
         arch: 'linux_gcc_64'

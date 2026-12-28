@@ -5,7 +5,7 @@
 | Requirement | Version | Notes |
 |-------------|---------|-------|
 | Visual Studio | 2026 | "Desktop development with C++" workload |
-| Qt | 6.8.3 LTS | MSVC 2022 64-bit component via Qt Maintenance Tool |
+| Qt | 6.12.1 LTS | MSVC 2022 64-bit component via Qt Maintenance Tool |
 | CMake | 3.25+ | Ships with VS 2026, or install standalone |
 
 There is no external package manager. `nlohmann/json` 3.11.3 is vendored at `third_party/nlohmann/json.hpp`.
@@ -33,14 +33,14 @@ This file is gitignored (local only). Create it in the repo root and adjust the 
       "name": "local-release",
       "inherits": "release",
       "environment": {
-        "Qt6_DIR": "D:/Development/Environment/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6"
+        "Qt6_DIR": "D:/Development/Environment/Qt/6.12.1/msvc2022_64/lib/cmake/Qt6"
       }
     },
     {
       "name": "local-debug",
       "inherits": "debug",
       "environment": {
-        "Qt6_DIR": "D:/Development/Environment/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6"
+        "Qt6_DIR": "D:/Development/Environment/Qt/6.12.1/msvc2022_64/lib/cmake/Qt6"
       }
     }
   ]
@@ -78,7 +78,7 @@ Use the `release` preset (no `CMakeUserPresets.json` needed if Qt is on `PATH` o
 
 ```bash
 # Set Qt path if not auto-detected
-export Qt6_DIR=/path/to/Qt/6.8.3/gcc_64/lib/cmake/Qt6
+export Qt6_DIR=/path/to/Qt/6.12.1/gcc_64/lib/cmake/Qt6
 
 cmake --preset release
 cmake --build --preset release
@@ -92,9 +92,9 @@ cmake --build --preset release
 
 Set `Qt6_DIR` in `CMakeUserPresets.json` (Windows) or as an env var (macOS/Linux). Typical paths:
 
-- Windows: `D:/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6`
-- macOS: `~/Qt/6.8.3/macos/lib/cmake/Qt6`
-- Linux: `~/Qt/6.8.3/gcc_64/lib/cmake/Qt6`
+- Windows: `D:/Qt/6.12.1/msvc2022_64/lib/cmake/Qt6`
+- macOS: `~/Qt/6.12.1/macos/lib/cmake/Qt6`
+- Linux: `~/Qt/6.12.1/gcc_64/lib/cmake/Qt6`
 
 **QSQLITE driver not found at runtime**
 

@@ -25,7 +25,7 @@ Pre-built installers for each release are attached to the
 
 ## macOS
 
-**Requirement:** macOS 12 Monterey or later
+**Requirement:** macOS 14.4 Sonoma or later
 
 1. Download `MediaCurator-<version>-Darwin.dmg` from the releases page.
 2. Open the `.dmg`, drag **MediaCurator.app** into your **Applications** folder.
@@ -72,10 +72,10 @@ MediaCurator
 See [README.md](../README.md) for full build instructions. In short:
 
 ```bash
-# Requires: CMake 3.25+, Qt 6.8+, MSVC / Clang / GCC
+# Requires: CMake 3.25+, Qt 6.12+, MSVC / Clang / GCC
 
 cmake --preset local-release          # Windows (adjust CMakeUserPresets.json for Qt path)
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DQt6_DIR=/path/to/Qt/6.8.3/.../lib/cmake/Qt6
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DQt6_DIR=/path/to/Qt/6.12.1/.../lib/cmake/Qt6
 cmake --build build --parallel
 ```
 

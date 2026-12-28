@@ -35,7 +35,7 @@ cmake --build --preset local-release
 >
 > ```json
 > { "version": 6, "configurePresets": [{ "name": "local-debug", "inherits": "debug",
->   "environment": { "Qt6_DIR": "<path>/Qt/6.8.3/msvc2022_64/lib/cmake/Qt6" } }] }
+>   "environment": { "Qt6_DIR": "<path>/Qt/6.12.1/msvc2022_64/lib/cmake/Qt6" } }] }
 > ```
 >
 > `include/engine/McHighscoreConfig.local.h` is gitignored (grants dreamlo.com write
@@ -100,7 +100,7 @@ See `src/core/DatabaseManager.cpp` for the full schema. Key tables:
 - `jobs` — pending/completed mkvmerge jobs
 
 ## Environment Requirements
-- Qt 6.8.3 LTS (`msvc2022_64`) — installed at `D:\Development\Environment\Qt\6.8.3`
+- Qt 6.12.1 LTS (`msvc2022_64`) — installed at `D:\Development\Environment\Qt\6.12.1`
 - MSVC v18 (shipped with Visual Studio 2026)
 - CMake 3.25+
 - ffprobe.exe and mkvmerge.exe placed in `tools/` after first build (see scripts/setup_tools.ps1)

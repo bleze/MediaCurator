@@ -172,7 +172,7 @@ else()
     # bundled directly into the package by linuxdeployqt (see src/CMakeLists.txt),
     # so the app never touches the distro's Qt6 packages. Relying on apt Depends
     # meant the app linked against whatever Qt6 minor version the target distro
-    # shipped, which doesn't have to match the 6.8.3 build used in CI — that
+    # shipped, which doesn't have to match the Qt build used in CI — that
     # mismatch is what caused crashes like "libQt6Svg.so.6: version 'qt_6.8'
     # not found".
     # mkvmerge/mkvextract/mkvpropedit come from the distro package rather than
