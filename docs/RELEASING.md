@@ -24,7 +24,7 @@ Edit `CMakeLists.txt`:
 
 ```cmake
 project(MediaCurator
-    VERSION 3.0.0
+    VERSION 3.1.0
     ...
 )
 ```
@@ -42,11 +42,11 @@ redundant build on the plain `main` push, see note below:
 
 ```powershell
 git add CMakeLists.txt
-git commit -m "Release 3.0.0"
+git commit -m "Release 3.1.0"
 git push origin main
 
-git tag v3.0.0
-git push origin v3.0.0
+git tag v3.1.0
+git push origin v3.1.0
 ```
 
 > `build.yml`'s `build-windows`/`build-macos`/`build-linux` jobs skip themselves when
@@ -75,6 +75,10 @@ under **Releases** with all three installers attached.
 Download at least one installer from the Release page and confirm the About/splash
 screen shows the version you expect — this is the check that the single-source-of-truth
 wiring didn't drift.
+
+> **Don't rename the installers.** Both apps build the download link from the version:
+> `MediaCurator-<version>-win64.exe` and `HotDamn-Setup-<version>.exe`. Installed copies
+> can't offer "Update Now" for a file with another name.
 
 ---
 
@@ -120,8 +124,8 @@ its own tag prefix and its own workflow (`.github/workflows/hotdamn.yml`).
 
 > **Never mark a Hot DAMN release as "latest".** MediaCurator's in-app updater
 > (`UpdateChecker.cpp`) and the README download link use this repository's
-> `/releases/latest` and take its first `.exe` asset — a Hot DAMN release marked latest
-> would be offered to every MediaCurator user as their update. The workflow sets
+> `/releases/latest`. With a Hot DAMN release marked latest, MediaCurator would stop
+> finding updates, and versions before 3.1.0 would offer Hot DAMN's installer as theirs. The workflow sets
 > `make_latest: false`; keep it that way, and untick "Set as the latest release" if you
 > ever create or edit one by hand.
 

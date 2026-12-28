@@ -209,6 +209,13 @@ Status: `[ ]` todo · `[~]` in progress · `[x]` done · `[-]` deferred
 
 - [x] `[P2]` **Copy to Folder is a queue** — Done 2026-12-28: files can be added while a copy runs (each batch with its own folder), progress is by bytes, Cancel aborts mid-file and removes the partial copy, and failures are listed with reasons (`CopyToFolderWorker`). — choosing Copy during a running copy silently did nothing.
 
+### 2026-12-28 — 3.1.0: dependency updates, titlebar
+
+- [x] `[P1]` **Qt 6.8.3 no longer gets open-source security fixes** — Moved to Qt 6.12.1 LTS on all platforms (macOS now needs 14.4+). `aqtsource` is pinned in both workflows until an aqtinstall newer than 3.3.0 is released.
+- [x] `[P2]` **mkvmerge dropped video frames at the end of some MP4s** — MKVToolNix 102.0 → 104.0 on Windows (fixed upstream in 103, with a follow-up fix in 104). dovi_tool 2.3.4 → 2.3.5.
+- [x] `[P2]` **Custom titlebar: no system menu on right-click, no drag or double-click restore while maximized** — `nativeEvent()` asks Windows for the system menu; `handleNcHitTest()` reports the bar as a caption when maximized too.
+- [x] `[P2]` **Update checks failed when GitHub's hourly API limit was used up** — the limit (60/hour) is per IP address and shared with every other app behind it. MediaCurator now reads the version from the `releases/latest` redirect; Hot DAMN reads the repository's tag list and checks that the installer is published. The API only supplies release notes, which are optional. Errors tell "couldn't reach GitHub" from an HTTP error.
+
 ---
 
 ## Done ✅
