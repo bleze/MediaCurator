@@ -2724,6 +2724,18 @@ bool McMainWindow::nativeEvent(const QByteArray& eventType, void* message, qintp
 		} else if (msg->message == WM_NCHITTEST && m_titleBar) {
 			if (handleNcHitTest(message, result))
 				return true;
+		} else if (msg->message == WM_NCRBUTTONUP && msg->wParam == HTCAPTION && m_titleBar) {
+			// Windows won't open the system menu for a caption it doesn't
+			// draw, so ask for it. This is the message the taskbar sends for
+			// the same menu; it has no name in the SDK headers. Letting
+			// Windows open the menu, rather than calling TrackPopupMenu()
+			// here, keeps its items enabled/disabled to match the window
+			// state and lets tools like AlwaysOnTop add theirs.
+			constexpr UINT kPopupSystemMenu = 0x0313;
+			PostMessageW(msg->hwnd, kPopupSystemMenu, 0, msg->lParam);
+			if (result)
+				*result = 0;
+			return true;
 		} else if (msg->message == WM_NCACTIVATE && m_titleBar) {
 			// With the native caption removed there's no non-client area left
 			// to (de)activate-paint; forcing lParam=-1 tells DefWindowProc to
@@ -2788,51 +2800,68 @@ bool McMainWindow::handleNcHitTest(void* message, qintptr* result)
 	const int borderX = GetSystemMetricsForDpi(SM_CXFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 	const int borderY = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
 
-	if (!IsZoomed(msg->hwnd)) {
-		const bool left   = xPhys < wr.left + borderX;
-		const bool right  = xPhys >= wr.right - borderX;
-		const bool top    = yPhys < wr.top + borderY;
-		const bool bottom = yPhys >= wr.bottom - borderY;
-
-		// The top resize band takes priority over the titlebar's own
-		// hit-testing (buttons/drag area) below — McTitleBar sits flush
-		// against the very top of the window, so without this check its
-		// rect swallows the whole top edge and top-edge/corner resizing is
-		// never reachable at all. This matches native window behavior,
-		// where the outermost strip of the caption is still a resize handle.
-		if (top) {
-			LRESULT hit = HTTOP;
-			if (left)       hit = HTTOPLEFT;
-			else if (right) hit = HTTOPRIGHT;
-			if (result)
-				*result = hit;
-			return true;
-		}
-
-		// Buttons take priority over the remaining (non-top) resize-edge
-		// bands below so clicks near them are never stolen by an edge/corner
-		// resize hit-test.
+	const bool maximized = IsZoomed(msg->hwnd);
+	const auto titleBarHit = [&]() -> LRESULT {
 		const qreal dpr = windowHandle() ? windowHandle()->devicePixelRatio() : 1.0;
 		const QPoint logicalGlobal = (QPointF(xPhys, yPhys) / dpr).toPoint();
-		const QPoint localInTitleBar = m_titleBar->mapFromGlobal(logicalGlobal);
-		if (m_titleBar->rect().contains(localInTitleBar)) {
-			if (result)
-				*result = m_titleBar->isDragRegion(localInTitleBar) ? HTCAPTION : HTCLIENT;
-			return true;
-		}
+		QPoint local = m_titleBar->mapFromGlobal(logicalGlobal);
+		// Maximized, the bar starts just below the screen edge (see
+		// handleNcCalcSize()); the edge itself should still count as the bar.
+		if (maximized)
+			local.setY(qMax(0, local.y()));
+		if (!m_titleBar->rect().contains(local))
+			return HTNOWHERE;
+		return m_titleBar->isDragRegion(local) ? HTCAPTION : HTCLIENT;
+	};
 
-		LRESULT hit = HTCLIENT;
-		if (bottom && left)       hit = HTBOTTOMLEFT;
-		else if (bottom && right) hit = HTBOTTOMRIGHT;
-		else if (left)            hit = HTLEFT;
-		else if (right)           hit = HTRIGHT;
-		else if (bottom)          hit = HTBOTTOM;
+	if (maximized) {
+		// No resize edges, but the bar still has to be a caption for dragging,
+		// double-click to restore and the system menu to work.
+		if (result)
+			*result = titleBarHit() == HTCAPTION ? HTCAPTION : HTCLIENT;
+		return true;
+	}
 
-		if (hit != HTCLIENT) {
-			if (result)
-				*result = hit;
-			return true;
-		}
+	const bool left   = xPhys < wr.left + borderX;
+	const bool right  = xPhys >= wr.right - borderX;
+	const bool top    = yPhys < wr.top + borderY;
+	const bool bottom = yPhys >= wr.bottom - borderY;
+
+	// The top resize band takes priority over the titlebar's own
+	// hit-testing (buttons/drag area) below — McTitleBar sits flush
+	// against the very top of the window, so without this check its
+	// rect swallows the whole top edge and top-edge/corner resizing is
+	// never reachable at all. This matches native window behavior,
+	// where the outermost strip of the caption is still a resize handle.
+	if (top) {
+		LRESULT hit = HTTOP;
+		if (left)       hit = HTTOPLEFT;
+		else if (right) hit = HTTOPRIGHT;
+		if (result)
+			*result = hit;
+		return true;
+	}
+
+	// Buttons take priority over the remaining (non-top) resize-edge
+	// bands below so clicks near them are never stolen by an edge/corner
+	// resize hit-test.
+	if (const LRESULT barHit = titleBarHit(); barHit != HTNOWHERE) {
+		if (result)
+			*result = barHit;
+		return true;
+	}
+
+	LRESULT hit = HTCLIENT;
+	if (bottom && left)       hit = HTBOTTOMLEFT;
+	else if (bottom && right) hit = HTBOTTOMRIGHT;
+	else if (left)            hit = HTLEFT;
+	else if (right)           hit = HTRIGHT;
+	else if (bottom)          hit = HTBOTTOM;
+
+	if (hit != HTCLIENT) {
+		if (result)
+			*result = hit;
+		return true;
 	}
 
 	if (result)
