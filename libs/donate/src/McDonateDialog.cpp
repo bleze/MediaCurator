@@ -25,6 +25,27 @@ QPushButton* makeIconButton(const QIcon& icon, const QString& fallbackText, cons
 	btn->setToolTip(tip);
 	return btn;
 }
+
+// Address with its buttons beside it. Text buttons (no icons) are too wide for
+// that and would cut the address off, so they go on a row of their own below.
+void addAddressRow(QVBoxLayout* column, QLineEdit* address, const QList<QPushButton*>& buttons)
+{
+	bool textButtons = false;
+	for (const QPushButton* btn : buttons)
+		textButtons = textButtons || !btn->text().isEmpty();
+
+	auto* row = new QHBoxLayout;
+	if (textButtons) {
+		address->setAlignment(Qt::AlignHCenter);
+		column->addWidget(address);
+		column->addSpacing(4);
+	} else {
+		row->addWidget(address, 1);
+	}
+	for (QPushButton* btn : buttons)
+		row->addWidget(btn);
+	column->addLayout(row);
+}
 } // namespace
 
 McDonateDialog::McDonateDialog(const QString& appName, const QString& intro, QWidget* parent,
@@ -79,23 +100,19 @@ McDonateDialog::McDonateDialog(const QString& appName, const QString& intro, QWi
 	paypalCol->addSpacing(6);
 
 	const QString paypalUrl = QStringLiteral("https://paypal.me/blezedk");
-	auto* paypalRow = new QHBoxLayout;
 	auto* paypalEdit = new QLineEdit(QStringLiteral("paypal.me/blezedk"), this);
 	paypalEdit->setReadOnly(true);
 	paypalEdit->setFrame(false);
 	paypalEdit->setStyleSheet("background: transparent;");
-	paypalRow->addWidget(paypalEdit, 1);
 	auto* paypalCopyBtn = makeIconButton(copyIcon, tr("Copy"), tr("Copy to clipboard"), this);
 	connect(paypalCopyBtn, &QPushButton::clicked, this, [paypalUrl]() {
 		QApplication::clipboard()->setText(paypalUrl);
 	});
-	paypalRow->addWidget(paypalCopyBtn);
 	auto* paypalOpenBtn = makeIconButton(openIcon, tr("Open"), tr("Open in browser"), this);
 	connect(paypalOpenBtn, &QPushButton::clicked, this, [paypalUrl]() {
 		QDesktopServices::openUrl(QUrl(paypalUrl));
 	});
-	paypalRow->addWidget(paypalOpenBtn);
-	paypalCol->addLayout(paypalRow);
+	addAddressRow(paypalCol, paypalEdit, { paypalCopyBtn, paypalOpenBtn });
 	paypalCol->addStretch();
 
 	columns->addLayout(paypalCol, 1);
@@ -134,18 +151,15 @@ McDonateDialog::McDonateDialog(const QString& appName, const QString& intro, QWi
 	qrLabel->setAlignment(Qt::AlignHCenter);
 	lightningCol->addWidget(qrLabel);
 
-	auto* lightningRow = new QHBoxLayout;
 	auto* lightningEdit = new QLineEdit(QStringLiteral("bleze@cake.cash"), lightningPanel);
 	lightningEdit->setReadOnly(true);
 	lightningEdit->setFrame(false);
 	lightningEdit->setStyleSheet("background: transparent; border: none;");
-	lightningRow->addWidget(lightningEdit, 1);
 	auto* lightningCopyBtn = makeIconButton(copyIcon, tr("Copy"), tr("Copy to clipboard"), lightningPanel);
 	connect(lightningCopyBtn, &QPushButton::clicked, this, [lightningEdit]() {
 		QApplication::clipboard()->setText(lightningEdit->text());
 	});
-	lightningRow->addWidget(lightningCopyBtn);
-	lightningCol->addLayout(lightningRow);
+	addAddressRow(lightningCol, lightningEdit, { lightningCopyBtn });
 	lightningCol->addStretch();
 
 	lightningOuter->addWidget(lightningPanel, 1);
