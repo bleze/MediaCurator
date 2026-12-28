@@ -18,9 +18,9 @@ namespace Mc {
 // hour per IP address, shared with everything else behind it. Only the release
 // notes come from there, and the update works without them.
 //
-// check(silent=true) is the automatic check at startup: at most once a day
-// (Hot DAMN starts for every NFO opened), and quiet about a release the user
-// skipped. check(silent=false) is Help > Check for Updates: always asks
+// check(silent=true) is the automatic check at every startup, quiet about a
+// release the user skipped or, for a day, asked to be reminded of later (Hot
+// DAMN starts for every NFO opened). check(silent=false) is Help > Check for Updates: always asks
 // GitHub and always reports.
 class McHotDamnUpdater : public QObject
 {
@@ -30,6 +30,7 @@ public:
 
 	void check(bool silent);
 	void skipVersion(const QString& version);
+	void remindLater(const QString& version);
 
 	// Downloads the installer and emits installerReady(path). The caller must
 	// close its window first and launch the installer only after that (see

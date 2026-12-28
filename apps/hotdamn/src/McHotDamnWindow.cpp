@@ -98,7 +98,7 @@ McHotDamnWindow::McHotDamnWindow(QWidget* parent)
 	buildMenus();
 	buildStatusBar();
 	connectUpdater();
-	// Once the window is up; at most once a day (see McHotDamnUpdater::check).
+	// Once the window is up.
 	QTimer::singleShot(2000, this, []() { McHotDamnUpdater::instance().check(/*silent=*/true); });
 	connect(m_view, &McNfoView::contentGrew, this, [this]() { fit(/*growOnly=*/true); });
 	connect(m_view, &McNfoView::cellSizeChanged, this, [this]() { fit(/*growOnly=*/false); });
@@ -403,10 +403,12 @@ void McHotDamnWindow::onUpdateAvailable(const QString& version, const QString& h
 		        []() { McHotDamnUpdater::instance().cancelDownload(); });
 		m_updateProgress->show();
 		McHotDamnUpdater::instance().download(installerUrl);
-	} else if (box.clickedButton() == viewBtn) {
-		QDesktopServices::openUrl(QUrl(htmlUrl));
 	} else if (box.clickedButton() == skipBtn) {
 		McHotDamnUpdater::instance().skipVersion(version);
+	} else {
+		if (box.clickedButton() == viewBtn)
+			QDesktopServices::openUrl(QUrl(htmlUrl));
+		McHotDamnUpdater::instance().remindLater(version);
 	}
 }
 

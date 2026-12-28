@@ -3,6 +3,10 @@
 Each release's notes on GitHub are taken from its section here, so add one
 before tagging `hotdamn-vX.Y.Z` (the release build fails without it).
 
+## 0.3.1
+
+- **Updates show up sooner.** Hot DAMN now checks for a new version every time it starts instead of once a day. **Remind Me Later** keeps it quiet about that version for a day.
+
 ## 0.3.0
 
 - **Support Hot DAMN.** **Help → Donate** shows how to say thanks, by PayPal or Lightning.

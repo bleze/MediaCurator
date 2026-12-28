@@ -30,8 +30,9 @@ constexpr const char* kRepoUrl      = "https://github.com/bleze/MediaCurator";
 constexpr const char* kNotesApiUrl  = "https://api.github.com/repos/bleze/MediaCurator/releases/tags/";
 constexpr const char* kTagPrefix    = "hotdamn-v";
 constexpr const char* kKeySkip      = "update/skipVersion";
-constexpr const char* kKeyLastCheck = "update/lastAutomaticCheck";
-constexpr qint64      kAutomaticCheckIntervalSecs = 24 * 60 * 60;
+constexpr const char* kKeySnoozeVersion = "update/snoozeVersion";
+constexpr const char* kKeySnoozeUntil   = "update/snoozeUntil";
+constexpr qint64      kSnoozeSecs       = 24 * 60 * 60;
 constexpr int         kTimeoutMs      = 20000;
 constexpr int         kNotesTimeoutMs = 8000;
 
@@ -54,6 +55,16 @@ QString installerUrlFor(const QString& version)
 {
 	return QStringLiteral("%1/releases/download/%2%3/HotDamn-Setup-%3.exe")
 	    .arg(QLatin1String(kRepoUrl), QLatin1String(kTagPrefix), version);
+}
+
+// Whether the user already answered for this version: skipped it, or asked to be
+// reminded later and that time has not come.
+bool isSilenced(const QString& version)
+{
+	const QSettings settings;
+	return settings.value(kKeySkip).toString() == version
+	       || (settings.value(kKeySnoozeVersion).toString() == version
+	           && QDateTime::currentSecsSinceEpoch() < settings.value(kKeySnoozeUntil, 0).toLongLong());
 }
 
 // GitHub answering with an error is not the same as GitHub being out of reach.
@@ -81,16 +92,6 @@ McHotDamnUpdater::McHotDamnUpdater(QObject* parent)
 void McHotDamnUpdater::check(bool silent)
 {
 	if (m_busy) return;
-	if (silent) {
-		QSettings settings;
-		const qint64 now  = QDateTime::currentSecsSinceEpoch();
-		const qint64 last = settings.value(kKeyLastCheck, 0).toLongLong();
-		if (now - last < kAutomaticCheckIntervalSecs) return;
-		// Only the automatic check moves this: a manual check must not
-		// postpone the next automatic one.
-		settings.setValue(kKeyLastCheck, now);
-	}
-
 	m_busy = true;
 	// What "git ls-remote" reads: every tag in the repository, in one small reply.
 	QNetworkReply* reply = m_nam->get(makeRequest(
@@ -141,7 +142,7 @@ void McHotDamnUpdater::offerNewestPublished(QStringList versions, bool silent)
 		return;
 	}
 	const QString version = versions.takeFirst();
-	if (silent && QSettings().value(kKeySkip).toString() == version) {
+	if (silent && isSilenced(version)) {
 		m_busy = false;
 		return;
 	}
@@ -184,6 +185,13 @@ void McHotDamnUpdater::fetchNotes(const QString& version, bool silent)
 void McHotDamnUpdater::skipVersion(const QString& version)
 {
 	QSettings().setValue(kKeySkip, version);
+}
+
+void McHotDamnUpdater::remindLater(const QString& version)
+{
+	QSettings settings;
+	settings.setValue(kKeySnoozeVersion, version);
+	settings.setValue(kKeySnoozeUntil, QDateTime::currentSecsSinceEpoch() + kSnoozeSecs);
 }
 
 void McHotDamnUpdater::download(const QString& installerUrl)
